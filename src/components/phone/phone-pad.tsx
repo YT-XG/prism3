@@ -42,7 +42,6 @@ export function PhonePad({
   onDrag,
   disabled = false,
   variant = "card",
-  hint,
   className,
 }: {
   /** 松手时回调一次；返回 Promise 时用它切成功 / 失败高亮。 */
@@ -50,7 +49,6 @@ export function PhonePad({
   disabled?: boolean;
   /** `card` = 手机页（浅色底）、`dark` = 老板挂件（深色底）。 */
   variant?: "card" | "dark";
-  hint?: string;
   className?: string;
 }) {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -177,17 +175,6 @@ export function PhonePad({
         if (!dragRef.current) setHover(null);
       }}
     >
-      {hint && !origin ? (
-        <p
-          className={cn(
-            "pointer-events-none absolute inset-0 flex items-center justify-center px-6 text-center text-xs",
-            dark ? "text-white/35" : "text-muted-foreground",
-          )}
-        >
-          {hint}
-        </p>
-      ) : null}
-
       {origin && pointer ? (
         // 拖动轨迹：只画一小段线 + 落点，和触控板的「手指位置」同一种暗示。
         <svg className="pointer-events-none absolute inset-0 h-full w-full">

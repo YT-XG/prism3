@@ -185,7 +185,6 @@ export function PhonePanel() {
               size="sm"
               variant="ghost"
               onClick={() => setWirelessOpen(true)}
-              title="无线调试：切到 Wi-Fi 之后拔掉数据线，手机就不再充电"
             >
               <Wifi />
               无线
@@ -198,7 +197,6 @@ export function PhonePanel() {
               // 悬浮窗本身会在点击时现探设备并显示「未连接」，禁用只会变成点不动的按钮。
               disabled={busy !== null}
               aria-pressed={boss}
-              title="打开一块置顶小挂件（点箭头展开数位板，右键挂件可退出）"
             >
               <Crown />
               老板模式
@@ -209,7 +207,6 @@ export function PhonePanel() {
               onClick={() => void probe()}
               disabled={probing}
               aria-label="重新检测"
-              title="重新检测 adb 与设备"
             >
               <RefreshCw className={cn(probing && "animate-spin")} />
             </Button>
@@ -311,16 +308,7 @@ export function PhonePanel() {
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* 板面占满剩余高度：它越大，一次拖动换算出来的行程越细腻。 */}
-          <PhonePad
-            className="min-h-[200px] flex-1"
-            hint="在板面上拖动 = 手机朝同一方向滑一下（跟笔记本触控板一样：手指往上拖，页面就往下滚）"
-            onDrag={handleDrag}
-          />
-
-          <p className="text-center text-[11px] text-muted-foreground">
-            这一页不再显示截图预览（预览只有 1–3 帧/秒，看着卡），手势改走数位板，点按本身是实时的；
-            点按具体位置请用下面的按键
-          </p>
+          <PhonePad className="min-h-[200px] flex-1" onDrag={handleDrag} />
 
           <div className="flex flex-wrap items-center justify-center gap-1.5">
             <Button onClick={lock} disabled={busy !== null}>
@@ -337,7 +325,6 @@ export function PhonePanel() {
                   if (!serial) return;
                   void runAction(() => ipc.phoneKey(serial, key));
                 }}
-                title={label}
                 aria-label={label}
               >
                 <Icon />

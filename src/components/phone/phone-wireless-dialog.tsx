@@ -195,7 +195,7 @@ export function PhoneWirelessDialog({ open, onClose, onChanged }: PhoneWirelessD
               <Button
                 size="icon-sm"
                 variant="ghost"
-                title="重新探测"
+                aria-label="重新探测"
                 disabled={pending}
                 onClick={() => void refresh()}
               >

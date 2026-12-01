@@ -344,12 +344,10 @@ export function PhoneBossPanel() {
     gestureIcon ?? (phase === "done" ? CircleCheck : phase === "error" ? CircleAlert : RefreshCw);
 
   // 文案刻意保持中性：这块挂件可能长时间浮在桌面上，不该让旁人一眼看出它在动手机。
-  // 连 tooltip 都只说「同步」「滚轮或板面滑动」——成功/失败只靠按钮颜色与图标表达。
-  const tip = "同步设备状态 · 滚轮或板面滑动 · 拖动箭头可移动位置 · 右键关闭";
+  // **不挂 `title`**：鼠标一停在挂件上就弹出那句说明，比按钮本身还显眼（用户已明确不要）。
 
   return (
     <div
-      title={tip}
       onContextMenu={(event) => {
         // 右键 = 退出老板模式：悬浮窗上不额外放退出按钮。
         event.preventDefault();
@@ -389,11 +387,6 @@ export function PhoneBossPanel() {
         }}
         aria-expanded={expanded}
         aria-label={expanded ? "收起数位板" : "展开数位板"}
-        title={
-          expanded
-            ? "收起数位板 · 按住拖动可移动位置 · 右键关闭"
-            : "展开数位板 · 按住拖动可移动位置 · 右键关闭"
-        }
         className="flex h-4 w-16 shrink-0 cursor-grab items-center justify-center rounded-full bg-[#10141c] text-white/40 transition-colors select-none hover:bg-[#171c26] hover:text-white/75 active:cursor-grabbing"
       >
         <ChevronUp
@@ -415,8 +408,6 @@ export function PhoneBossPanel() {
           ref={buttonRef}
           type="button"
           onClick={() => void lock()}
-          title={tip}
-          aria-label={tip}
           className={cn(
             "flex h-full min-w-0 flex-1 items-center justify-center gap-1 rounded-lg text-xs font-medium text-white transition-[filter,background-color,transform] select-none",
             "active:scale-[0.985] active:brightness-95",
