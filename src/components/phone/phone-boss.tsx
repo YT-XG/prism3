@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
-  ChevronDown,
   ChevronUp,
   CircleAlert,
   CircleCheck,
@@ -301,14 +300,14 @@ export function PhoneBossPanel() {
         event.preventDefault();
         void ipc.closePhoneBoss().catch(() => {});
       }}
-      // 高度 = p-4(16×2) + 板面 200 + 6 + 箭头条 16 + 6 + 胶囊 44；收起态没有板面那一段（32 + 44 = 76）。
+      // 高度 = p-4(16×2) + 板面 160 + 6 + 箭头条 16 + 6 + 胶囊 44；收起态没有板面那一段（32 + 44 = 76）。
       // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_COLLAPSED/EXPANDED_HEIGHT 对齐。**
       className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4"
     >
       {expanded ? (
         <PhonePad
           variant="dark"
-          className="h-[200px] w-[200px] shrink-0"
+          className="pad-enter h-[160px] w-[160px] shrink-0"
           onDrag={handlePadDrag}
         />
       ) : null}
@@ -324,18 +323,23 @@ export function PhoneBossPanel() {
             ? "收起数位板 · 拖动可移动位置 · 右键关闭"
             : "展开数位板 · 拖动可移动位置 · 右键关闭"
         }
-        className="flex h-4 w-[80px] shrink-0 items-center justify-center rounded-full bg-[#10141c]/95 text-white/40 transition-colors select-none hover:text-white/75"
+        className="flex h-4 w-16 shrink-0 items-center justify-center rounded-full bg-[#10141c] text-white/40 transition-colors select-none hover:bg-[#171c26] hover:text-white/75"
       >
-        {expanded ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
+        <ChevronUp
+          className={cn(
+            "size-3 transition-transform duration-300 ease-out",
+            expanded && "rotate-180",
+          )}
+        />
       </button>
 
-      <div className="flex h-11 w-[200px] shrink-0 items-center gap-1 rounded-xl bg-[#10141c]/95 p-1">
+      <div className="flex h-11 w-[160px] shrink-0 items-center gap-1 rounded-xl bg-[#10141c] p-1">
         {/* 拖动把手：整窗唯一的「非按键」区域，窗口不给焦点，只能靠它换位置。 */}
         <div
           data-tauri-drag-region
-          className="flex h-full w-4 shrink-0 cursor-move items-center justify-center text-white/35"
+          className="flex h-full w-3.5 shrink-0 cursor-move items-center justify-center text-white/35"
         >
-          <GripVertical className="size-3.5" />
+          <GripVertical className="size-3" />
         </div>
 
         {/* 唯一的按键：左键点 = 同步（锁屏），滚轮上下滚 = 竖滑一次。 */}

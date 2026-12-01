@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl,
+    AppHandle, Emitter, LogicalPosition, Manager, State, WebviewUrl,
     WebviewWindowBuilder,
 };
 use tauri_plugin_opener::OpenerExt;
@@ -2235,22 +2235,22 @@ pub async fn phone_wireless_pair(
 }
 
 // ---------------------------------------------------------------------------
-// 手机「老板模式」：一枚置顶悬浮窗，上面是「同步」+ 上/下滑三枚按键（见 phone-boss.tsx）
+// 手机「老板模式」：一枚置顶悬浮窗，「同步」胶囊 + 上方展开箭头（展开后长出数位板，见 phone-boss.tsx）
 // ---------------------------------------------------------------------------
 
 /// 老板模式悬浮窗的 label（前端 `quick-panel.tsx` 按它分派到 `PhoneBossPanel`）。
 pub const PHONE_BOSS_LABEL: &str = "phone-boss";
 
-/// 悬浮窗宽度（逻辑像素）：胶囊 200 宽，四周各 `PHONE_BOSS_INSET` 的透明留白
+/// 悬浮窗宽度（逻辑像素）：胶囊 160 宽，四周各 `PHONE_BOSS_INSET` 的透明留白
 /// （投影贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上）。
-const PHONE_BOSS_WIDTH: f64 = 232.0;
-/// 收起态高度 = 留白 16×2 + 展开箭头条 18 + 间距 6 + 胶囊 56。
+const PHONE_BOSS_WIDTH: f64 = 192.0;
+/// 收起态高度 = 留白 16×2 + 胶囊 44。
 ///
 /// **这三个数字必须与 `phone-boss.tsx` 的布局逐项对齐**：窗口是透明的、
 /// 内容又靠底对齐，差几像素就会把胶囊挤出窗口（被裁掉一半，还不报错）。
 const PHONE_BOSS_COLLAPSED_HEIGHT: f64 = 76.0;
-/// 展开态高度 = 收起态 + 间距 6 + 数位板 200。
-const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 304.0;
+/// 展开态高度 = 留白 16×2 + 数位板 160 + 间距 6 + 箭头条 16 + 间距 6 + 胶囊 44。
+const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 264.0;
 /// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
 const PHONE_BOSS_INSET: f64 = 16.0;
 /// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。
@@ -2314,12 +2314,10 @@ fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
     // 底边固定：窗口往上长多少，纵坐标就往上移多少。
     let y = position.y as f64 / scale + (current_height - next_height);
 
-    window
-        .set_size(LogicalSize::new(PHONE_BOSS_WIDTH, next_height))
-        .map_err(|err| AppError::Other(format!("调整挂件尺寸失败：{err}")))?;
-    window
-        .set_position(LogicalPosition::new(x, y))
-        .map_err(|err| AppError::Other(format!("调整挂件位置失败：{err}")))?;
+    // **必须一次 `SetWindowPos` 同时改位置与尺寸**（`apply_window_bounds`）。分开调
+    // `set_size` + `set_position` 会有一帧「新尺寸 + 旧位置」：窗口先往下长开、胶囊
+    // 跟着掉下去，再被挪回去——用户看到的就是「展开时按钮闪一下」。
+    apply_window_bounds(&window, x, y, PHONE_BOSS_WIDTH, next_height)?;
     log::debug!("老板模式挂件高度 {} → {next_height}", current_height);
     Ok(())
 }
