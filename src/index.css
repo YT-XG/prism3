@@ -462,6 +462,25 @@ html[data-wallpaper] main h1 + p {
     animation: taskbar-in 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
     }
 
+  /* ---- 卡片右上角的模型图（设置 / 监控）----
+   * 只做「一点点上浮 + 淡入」：它们是说明，不该抢控件的注意力。
+   * 缓动与 .tile-in 同一族（daozai 的得手感），但幅度更小、时长更长，看着更轻。
+   */
+  .mock-in {
+    animation: mock-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    }
+  /* 组合窗口的玻璃板：从下方浮上来，等蒙版先压暗一点再入场 */
+  .mock-rise {
+    animation: mock-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation-delay: 70ms;
+    }
+  /* 计量条填充：宽度 / 高度过渡（指数逼近的手感：起步快、尾巴长，不回弹） */
+  .meter-fill {
+    transition:
+        width 620ms cubic-bezier(0.16, 1, 0.3, 1),
+        height 620ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
   /* 桌面图标：底座（渐变方块）与文字 */
   .dock-tile {
     box-shadow:
@@ -610,11 +629,36 @@ html[data-wallpaper] main h1 + p {
   }
 }
 
+@keyframes mock-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes mock-rise {
+  from {
+    opacity: 0;
+    transform: translateY(7px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view-enter,
   .card-enter,
   .tile-in,
   .status-breathe,
+  .mock-in,
+  .mock-rise,
+  .meter-fill,
   .rise-in,
   .drop-in,
   .menu-in,
@@ -629,6 +673,10 @@ html[data-wallpaper] main h1 + p {
   .dock-button:hover .dock-tile,
   .dock-button:active .dock-tile {
     transform: none;
+    transition: none;
+  }
+  .meter-fill,
+  .gauge-arc {
     transition: none;
   }
 }

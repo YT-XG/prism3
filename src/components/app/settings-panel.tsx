@@ -39,11 +39,10 @@ import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardFooter,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -217,10 +216,13 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>外观</CardTitle>
-          <CardDescription>
-            三轴可调：模式（亮 / 暗 / 跟随系统）、配色（背景与玻璃染色）、强调色（按钮与焦点环）。
-          </CardDescription>
+          <CardTitleWithHint
+            title="外观"
+            hint="三轴可调：模式（亮 / 暗 / 跟随系统）、配色（背景与玻璃染色）、强调色（按钮、焦点环与选中态）。右边的模型就是当前三轴的实际效果。"
+            action={
+              <ThemeMock key={`${resolvePreset(config.themePreset)}:${resolveAccent(config.accentColor)}`} />
+            }
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <Tabs
@@ -240,7 +242,6 @@ export function SettingsPanel() {
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between">
               <Label>配色</Label>
-              <span className="text-xs text-muted-foreground">只影响背景光晕与玻璃染色</span>
             </div>
             <div className="grid grid-cols-5 gap-2">
               {THEME_PRESETS.map((preset) => {
@@ -277,7 +278,6 @@ export function SettingsPanel() {
           <div className="flex flex-col gap-2">
             <div className="flex items-baseline justify-between">
               <Label>强调色</Label>
-              <span className="text-xs text-muted-foreground">按钮、焦点环与选中态</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {ACCENT_COLORS.map(({ value, label }) => {
@@ -326,15 +326,14 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>任务栏电量</CardTitle>
-          <CardDescription>
-            已连接设备的电量在任务栏托盘里怎么显示；耳机按左 / 右 / 仓分三行。
-          </CardDescription>
+          <CardTitleWithHint
+            title="任务栏电量"
+            hint="已连接设备的电量在任务栏托盘里怎么显示：耳机按左 / 右 / 仓分三行，其余设备一行；数值 ≤20% 会转琥珀色。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-baseline justify-between">
             <Label>显示方式</Label>
-            <span className="text-xs text-muted-foreground">默认进度条 + 百分比</span>
           </div>
 
           <div className="flex gap-1 rounded-lg bg-muted/60 p-1">
@@ -397,17 +396,26 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>壁纸与玻璃</CardTitle>
-          <CardDescription>
-            选一张图片做底；有壁纸时亮/暗主题都用半透明玻璃卡片，亮色保留深色文字。
-          </CardDescription>
+          <CardTitleWithHint
+            title="壁纸与玻璃"
+            hint="选一张图片做底，亮 / 暗主题都用半透明玻璃卡片。三个滑杆：背景模糊（整层壁纸一起模糊，卡片不做 backdrop-filter）、蒙版强度（亮色蒙白 / 暗色压暗，拉开壁纸与卡片的对比）、玻璃不透明度（越低越透出背景；亮色 + 无壁纸时卡片保持实心白，此项失效）。右边的小图就是当前三个参数的实际效果。"
+            action={
+              <WallpaperMock
+                wallpaper={config.wallpaper}
+                blur={config.wallpaperBlur}
+                veil={config.wallpaperVeil}
+                glass={config.glassOpacity}
+                disabled={config.theme === "light" && !config.wallpaper}
+              />
+            }
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           <div className="flex items-center justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-0.5">
               <Label>当前壁纸</Label>
               <span className="truncate text-xs text-muted-foreground" title={config.wallpaper}>
-                {config.wallpaper || "未设置（使用渐变底）"}
+                {config.wallpaper ? config.wallpaper.split(/[\\/]/).pop() : "未设置（使用渐变底）"}
               </span>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -426,7 +434,6 @@ export function SettingsPanel() {
 
           <RangeRow
             label="背景模糊"
-            hint="整层壁纸一起模糊；卡片只做半透明，不逐张开 backdrop-filter"
             value={config.wallpaperBlur}
             min={0}
             max={40}
@@ -437,7 +444,6 @@ export function SettingsPanel() {
 
           <RangeRow
             label="蒙版强度"
-            hint="调整壁纸与卡片的对比度（亮色蒙白 / 暗色压暗）"
             value={config.wallpaperVeil}
             min={0}
             max={90}
@@ -448,11 +454,6 @@ export function SettingsPanel() {
 
           <RangeRow
             label="玻璃不透明度"
-            hint={
-              config.theme === "light" && !config.wallpaper
-                ? "亮色 + 无壁纸时卡片保持实心白；设置壁纸后这里控制玻璃透明度"
-                : "越低越透出背景；30% 以下文字会开始难读"
-            }
             value={config.glassOpacity}
             min={30}
             max={100}
@@ -465,8 +466,10 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>窗口行为</CardTitle>
-          <CardDescription>关闭主窗口时是否保留后台托盘图标；开机自启默认开启。</CardDescription>
+          <CardTitleWithHint
+            title="窗口行为"
+            hint="关闭主窗口时是否保留后台托盘图标（关掉就是退出）。开机自启默认开启：登录后在托盘静默运行、不弹主窗口；开发模式不注册系统启动项，只有发布版才生效。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -479,14 +482,7 @@ export function SettingsPanel() {
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="auto-start">开机时自动启动</Label>
-              <span className="text-xs text-muted-foreground">
-                {import.meta.env.DEV
-                  ? "开发模式下不注册系统启动项，只有发布版才生效。"
-                  : "登录系统后在托盘静默运行，不弹主窗口；点托盘图标可打开。"}
-              </span>
-            </div>
+            <Label htmlFor="auto-start">开机时自动启动</Label>
             <Switch
               id="auto-start"
               checked={config.autoStart}
@@ -498,8 +494,11 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>快捷小窗</CardTitle>
-          <CardDescription>在屏幕右缘显示一条灰线，鼠标移上去展开小面板。</CardDescription>
+          <CardTitleWithHint
+            title="快捷小窗"
+            hint="在屏幕边缘显示一条灰线，鼠标移上去展开小面板（剪贴板 / 速记 / 项目 / 搜索 / 蓝牙）。点击输入框时临时接管键盘焦点，退出时还给原来的窗口。"
+            action={<EdgeMock enabled={config.quickPanel} />}
+          />
         </CardHeader>
         <CardContent className="flex items-center justify-between">
           <Label htmlFor="quick-panel">启用右缘快捷小窗</Label>
@@ -513,12 +512,11 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>组合窗口</CardTitle>
-          <CardDescription>
-            用全局快捷键唤起一个铺满整屏的悬浮窗：整屏先压暗一层灰，上面是顶部按钮切换主视图
-            （搜索 / 速记 / 剪贴板 / 项目）+ 左侧常驻系统资源 / 时钟 / 耳机小视图；
-            按 Esc、点蒙版空白处或窗口失焦都会收起。
-          </CardDescription>
+          <CardTitleWithHint
+            title="组合窗口"
+            hint="全局快捷键唤起一个铺满整屏的悬浮窗：整屏先压暗一层灰，上面是一块玻璃板，左栏切页（剪贴板 / 速记 / 工作 / 项目 / 搜索）、右栏是主视图；按 Esc、点蒙版空白处或窗口失焦都会收起。"
+            action={<SlabMock />}
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
@@ -540,11 +538,10 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>文件搜索</CardTitle>
-          <CardDescription>
-            为常用目录建立文件名索引，实现本机毫秒级搜索；不联网、不读取文件内容。
-            索引范围在「搜索」页里调整。
-          </CardDescription>
+          <CardTitleWithHint
+            title="文件搜索"
+            hint="为常用目录建立文件名索引，实现本机毫秒级搜索；不联网、不读取文件内容，索引 6 小时内复用，过期才重扫。索引范围在「搜索」页里调整。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -575,12 +572,10 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>创建应用</CardTitle>
-          <CardDescription>
-            自建应用里的「链接」类型默认在窗口内嵌打开，不跳浏览器。少数站点禁止被内嵌
-            （响应头带 X-Frame-Options / CSP frame-ancestors），那种页面会一片空白，
-            可以打开窗口工具栏的「在系统浏览器中打开」，或在这里统一切回浏览器。
-          </CardDescription>
+          <CardTitleWithHint
+            title="创建应用"
+            hint="自建应用的「链接」类型默认在窗口内嵌打开，不跳浏览器。少数站点禁止被内嵌（响应头带 X-Frame-Options / CSP frame-ancestors），那种页面会一片空白 —— 用窗口工具栏的「在系统浏览器中打开」，或在这里统一切回浏览器。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -606,12 +601,10 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>剪贴板历史</CardTitle>
-          <CardDescription>
-            记录复制过的文本与图片，点击一条记录即可回到上一个窗口并粘贴；数据只保存在本机，
-            不联网。列表、搜索与编辑在「剪贴板」页；收藏的记录不会被自动清理（按保留天数裁剪 /
-            清空历史都不会删掉它，只有对这条记录手动删除才会移除）。
-          </CardDescription>
+          <CardTitleWithHint
+            title="剪贴板历史"
+            hint="记录复制过的文本与图片，点击一条记录即可回到上一个窗口并粘贴；数据只保存在本机，不联网。收藏的记录不会被自动清理（按保留天数裁剪、清空历史都不会删，只有手动删除那一才会移除）。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
@@ -675,11 +668,10 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>速记</CardTitle>
-          <CardDescription>
-            文件夹、标签、回收站与双链的笔记系统；正文以 Markdown 保存，可整库导出为 .md
-            文件（含图片）。完整列表与编辑在「速记」页。
-          </CardDescription>
+          <CardTitleWithHint
+            title="速记"
+            hint="文件夹、标签、回收站与双链的笔记系统；正文以 Markdown 保存，可整库导出为 .md 文件（含图片）。完整列表与编辑在「速记」页。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
           <div className="flex items-center justify-between gap-3">
@@ -745,8 +737,7 @@ export function SettingsPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>重置</CardTitle>
-          <CardDescription>把全部设置恢复为默认值。</CardDescription>
+          <CardTitleWithHint title="重置" hint="把全部设置恢复为默认值；不会删除剪贴板、速记、项目等已有数据。" />
         </CardHeader>
         <CardFooter>
           <Button variant="outline" onClick={() => void restoreDefaults()}>
@@ -816,7 +807,6 @@ function RetentionInput({
  */
 function RangeRow({
   label,
-  hint,
   value,
   min,
   max,
@@ -825,7 +815,6 @@ function RangeRow({
   onCommit,
 }: {
   label: string;
-  hint?: string;
   value: number;
   min: number;
   max: number;
@@ -864,7 +853,6 @@ function RangeRow({
         onBlur={commit}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-muted accent-[var(--brand)]"
       />
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
     </div>
   );
 }
@@ -1027,5 +1015,206 @@ function ShortcutRecorder({
       }}
       className="h-8 w-52 font-mono text-xs"
     />
+  );
+}
+
+/* ------------------------------------------------------------------------- *
+ * 卡片右上角的小窗模型：全部走 CSS 变量（--desktop-bg / --card / --window-bg /
+ * --window-titlebar / --brand / --wallpaper-veil-color），所以换主题、换预设、
+ * 换强调色时不用重新传状态，模型自己就跟着变了。
+ * ------------------------------------------------------------------------- */
+
+/** 外观：一块迷你窗口，桌面底 + 玻璃卡 + 品牌色按钮。 */
+function ThemeMock() {
+  return (
+    <div
+      className="mock-in relative h-[72px] w-[116px] overflow-hidden rounded-md ring-1 ring-border/70"
+      style={{ backgroundImage: "var(--desktop-bg)" }}
+    >
+      <div
+        className="flex h-3.5 items-center gap-1 px-1.5"
+        style={{ background: "var(--window-titlebar)" }}
+      >
+        <span className="size-1 rounded-full" style={{ background: "var(--brand)" }} />
+        <span className="h-[2px] w-6 rounded-full bg-foreground/25" />
+      </div>
+      <div className="p-1.5">
+        <div
+          className="flex flex-col gap-1 rounded-[3px] p-1.5"
+          style={{
+            background: "var(--card)",
+            boxShadow: "0 4px 10px -6px rgba(0,0,0,0.45)",
+          }}
+        >
+          <span className="h-[2px] w-8 rounded-full bg-foreground/30" />
+          <span className="h-[2px] w-11 rounded-full bg-foreground/15" />
+          <div className="mt-0.5 flex items-center gap-1">
+            <span
+              className="h-2.5 w-7 rounded-[2px]"
+              style={{ background: "var(--brand)" }}
+            />
+            <span className="h-2.5 w-5 rounded-[2px] ring-1 ring-foreground/20" />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** 壁纸与玻璃：缩略图 + 蒙版 + 半透明玻璃卡，三个滑杆的效果都在里面。 */
+function WallpaperMock({
+  wallpaper,
+  blur,
+  veil,
+  glass,
+  disabled,
+}: {
+  wallpaper: string;
+  blur: number;
+  veil: number;
+  glass: number;
+  disabled: boolean;
+}) {
+  const [src, setSrc] = useState("");
+
+  useEffect(() => {
+    let alive = true;
+    if (!wallpaper) {
+      setSrc("");
+      return;
+    }
+    void ipc
+      .readWallpaper(wallpaper)
+      .then((url) => {
+        if (alive) setSrc(url);
+      })
+      .catch(() => {
+        if (alive) setSrc("");
+      });
+    return () => {
+      alive = false;
+    };
+  }, [wallpaper]);
+
+  return (
+    <div className="mock-in relative h-[72px] w-[116px] overflow-hidden rounded-md ring-1 ring-border/70 bg-muted">
+      <div className="absolute inset-0" style={{ backgroundImage: "var(--desktop-bg)" }} />
+      {src ? (
+        <img
+          src={src}
+          alt=""
+          className="absolute inset-0 size-full object-cover"
+          style={{
+            filter: blur > 0 ? `blur(${Math.round(blur / 3)}px)` : undefined,
+            transform: "scale(1.12)",
+          }}
+        />
+      ) : null}
+      <div
+        className="absolute inset-0"
+        style={{ background: "var(--wallpaper-veil-color)", opacity: veil / 100 }}
+      />
+      <div
+        className="absolute inset-x-2 inset-y-2.5 flex flex-col justify-center gap-1 rounded-[3px] px-2"
+        style={{
+          background: "var(--card)",
+          opacity: disabled ? 1 : Math.min(1, 0.35 + glass / 140),
+          boxShadow: "0 4px 12px -6px rgba(0,0,0,0.5)",
+        }}
+      >
+        <span className="h-[2px] w-9 rounded-full bg-foreground/40" />
+        <span className="h-[2px] w-14 rounded-full bg-foreground/20" />
+        <span className="h-[2px] w-6 rounded-full bg-foreground/15" />
+      </div>
+    </div>
+  );
+}
+
+/** 快捷小窗：屏幕右缘一条灰线，鼠标移上去滑出一块面板。 */
+function EdgeMock({ enabled }: { enabled: boolean }) {
+  return (
+    <div className="mock-in relative h-[72px] w-[116px] overflow-hidden rounded-md ring-1 ring-border/70">
+      {/* 桌面：一块底 + 两扇小窗，让这块方格读起来是「屏幕」而不是色块 */}
+      <div className="absolute inset-0" style={{ backgroundImage: "var(--desktop-bg)" }} />
+      <div
+        className="absolute left-2 top-2.5 w-11 overflow-hidden rounded-[3px]"
+        style={{ background: "var(--card)", boxShadow: "0 3px 8px -5px rgba(0,0,0,0.5)" }}
+      >
+        <div className="h-1.5" style={{ background: "var(--window-titlebar)" }} />
+        <div className="flex flex-col gap-1 p-1.5">
+          <span className="h-[2px] w-7 rounded-full bg-foreground/25" />
+          <span className="h-[2px] w-5 rounded-full bg-foreground/15" />
+        </div>
+      </div>
+      <div
+        className="absolute left-2 top-[52px] w-14 rounded-[3px] px-1.5 py-1"
+        style={{ background: "var(--card)", opacity: 0.75 }}
+      >
+        <span className="block h-[2px] w-8 rounded-full bg-foreground/20" />
+      </div>
+
+      {/* 屏幕右缘的灰线 */}
+      <div
+        className="absolute inset-y-0 right-0 w-[3px] transition-opacity duration-300"
+        style={{ background: "var(--foreground)", opacity: enabled ? 0.5 : 0.16 }}
+      />
+
+      {/* 滑出的面板：关闭时宽度归零，开关一按就能看到它推出来 */}
+      <div
+        className={cn(
+          "absolute right-[3px] top-1/2 flex -translate-y-1/2 flex-col gap-1 overflow-hidden rounded-l-[3px] px-1.5 py-1.5",
+          "transition-all duration-300 ease-out",
+          enabled ? "w-[46px] opacity-100" : "w-0 px-0 opacity-0",
+        )}
+        style={{
+          background: "var(--window-bg)",
+          border: "1px solid var(--window-border)",
+          borderRight: "none",
+          boxShadow: "0 4px 12px -6px rgba(0,0,0,0.45)",
+        }}
+      >
+        <span className="h-[2px] w-7 rounded-full bg-foreground/35" />
+        <span className="h-[2px] w-5 rounded-full bg-foreground/20" />
+        <span className="h-[2px] w-8 rounded-full bg-foreground/15" />
+        <span
+          className="mt-0.5 h-2 w-6 rounded-[2px]"
+          style={{ background: "var(--brand)" }}
+        />
+      </div>
+    </div>
+  );
+}
+
+/** 组合窗口：整屏压暗 + 中央一块玻璃板（左窄栏 + 右主视图）。 */
+function SlabMock() {
+  return (
+    <div
+      className="mock-in relative h-[72px] w-[116px] overflow-hidden rounded-md ring-1 ring-border/70"
+      style={{ backgroundImage: "var(--desktop-bg)" }}
+    >
+      <div className="absolute inset-0 bg-black/45" />
+      <div
+        className="mock-rise absolute inset-x-1.5 inset-y-2.5 flex overflow-hidden rounded-[3px]"
+        style={{
+          background: "var(--window-bg)",
+          border: "1px solid var(--window-border)",
+          boxShadow: "0 8px 18px -10px rgba(0,0,0,0.6)",
+        }}
+      >
+        <div className="flex w-4 flex-col items-center gap-1 border-r border-foreground/10 py-1.5">
+          <span className="size-1.5 rounded-[1px]" style={{ background: "var(--brand)" }} />
+          <span className="size-1.5 rounded-[1px] bg-foreground/25" />
+          <span className="size-1.5 rounded-[1px] bg-foreground/15" />
+        </div>
+        <div className="flex flex-1 flex-col gap-1 p-1.5">
+          <span className="h-[2px] w-9 rounded-full bg-foreground/40" />
+          <div className="mt-0.5 flex flex-1 flex-col gap-1 rounded-[2px] bg-foreground/[0.06] p-1">
+            <span className="h-[2px] w-12 rounded-full bg-foreground/20" />
+            <span className="h-[2px] w-9 rounded-full bg-foreground/15" />
+            <span className="h-[2px] w-11 rounded-full bg-foreground/10" />
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }

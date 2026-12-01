@@ -1,19 +1,23 @@
 import { useEffect, useState } from "react";
 
 import { confirm as confirmDialog } from "@tauri-apps/plugin-dialog";
-import { X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CircuitBoard,
+  Cpu,
+  Gauge,
+  MemoryStick,
+  PcCase,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTheme } from "@/components/theme-provider";
 import { useProcessList } from "@/hooks/use-process-list";
 import { useSystemMonitor } from "@/hooks/use-system-monitor";
@@ -69,6 +73,10 @@ export function MonitorPanel() {
     ? snapshot.osLongName || `${snapshot.osName} ${snapshot.osVersion}`.trim()
     : "—";
 
+  // 速率条按本页观测到的峰值归一：只看一眼就知道「现在是宽带的几成」。
+  const rxPeak = peakOf(history.rx);
+  const txPeak = peakOf(history.tx);
+
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -81,6 +89,8 @@ export function MonitorPanel() {
           title="CPU"
           hint="全局占用率"
           value={cpuUsage === null ? "—" : formatPercent(cpuUsage)}
+          percent={cpuUsage}
+          color={palette.cpu.color}
           series={[{ label: "CPU", ...palette.cpu }]}
           xs={history.xs}
           ys={[history.cpu]}
@@ -95,6 +105,8 @@ export function MonitorPanel() {
               : "占用率"
           }
           value={snapshot ? formatPercent(memPercent) : "—"}
+          percent={snapshot ? memPercent : null}
+          color={palette.mem.color}
           series={[{ label: "内存", ...palette.mem }]}
           xs={history.xs}
           ys={[history.mem]}
@@ -105,6 +117,8 @@ export function MonitorPanel() {
           title="GPU"
           hint={gpuHint}
           value={gpuUsage === null ? "—" : formatPercent(gpuUsage)}
+          percent={gpuUsage}
+          color={palette.gpu.color}
           series={[{ label: "GPU", ...palette.gpu }]}
           xs={history.xs}
           ys={[history.gpu]}
@@ -114,13 +128,25 @@ export function MonitorPanel() {
 
       <Card>
         <CardHeader>
-          <CardTitle>网络</CardTitle>
-          <CardDescription>非虚拟网卡合计（不含环回与虚拟机网卡）。</CardDescription>
+          <CardTitleWithHint
+            title="网络"
+            hint="非虚拟网卡合计，不含环回与虚拟机网卡。两条速率条按本页观测到的峰值归一，用来一眼看出双向流量的比例；下面的曲线是最近一段时间的采样。"
+          />
         </CardHeader>
-        <CardContent className="flex flex-col gap-2">
-          <div className="flex flex-wrap gap-x-6 gap-y-1">
-            <RateValue label="↓ 下载" value={snapshot?.netRxPerSec ?? 0} />
-            <RateValue label="↑ 上传" value={snapshot?.netTxPerSec ?? 0} />
+        <CardContent className="flex flex-col gap-3">
+          <div className="grid grid-cols-2 gap-4">
+            <RateBar
+              direction="down"
+              value={snapshot?.netRxPerSec ?? 0}
+              peak={rxPeak}
+              color={palette.rx.color}
+            />
+            <RateBar
+              direction="up"
+              value={snapshot?.netTxPerSec ?? 0}
+              peak={txPeak}
+              color={palette.tx.color}
+            />
           </div>
           <MetricChart
             xs={history.xs}
@@ -133,63 +159,56 @@ export function MonitorPanel() {
         </CardContent>
       </Card>
 
-      <ProcessListCard />
+      <ProcessListCard cpuColor={palette.cpu.color} />
 
       <Card>
         <CardHeader>
-          <CardTitle>硬件</CardTitle>
-          <CardDescription>处理器、主板、显卡与内存型号。</CardDescription>
+          <CardTitleWithHint
+            title="硬件"
+            hint="处理器、主板与整机型号来自 DXGI / WMI；显卡的条是显存占用，内存条按插槽排列、高度按容量比例，悬停每一根可看型号与频率。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-col gap-2">
-            <InfoRow label="处理器" value={snapshot?.cpuBrand || "—"} />
-            <InfoRow label="主板" value={snapshot?.motherboard || "—"} />
-            <InfoRow label="整机" value={snapshot?.systemModel || "—"} />
+          <div className="grid gap-2 sm:grid-cols-3">
+            <SpecChip icon={Cpu} label="处理器" value={snapshot?.cpuBrand || "—"} />
+            <SpecChip icon={CircuitBoard} label="主板" value={snapshot?.motherboard || "—"} />
+            <SpecChip icon={PcCase} label="整机" value={snapshot?.systemModel || "—"} />
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-muted-foreground">显卡</span>
+            <SectionLabel icon={Gauge}>显卡</SectionLabel>
             {snapshot && snapshot.gpus.length > 0 ? (
-              snapshot.gpus.map((gpu) => (
-                <div
-                  key={`${gpu.name}-${gpu.memory}`}
-                  className="flex items-baseline justify-between gap-3 text-sm"
-                >
-                  <span className="truncate font-medium">{gpu.name}</span>
-                  {gpu.memory > 0 && (
-                    <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                      {formatBytes(gpu.memory)} 显存
+              snapshot.gpus.map((item, index) => {
+                const used = index === 0 ? snapshot.gpuMemoryUsed : 0;
+                return (
+                  <div key={`${item.name}-${item.memory}`} className="flex flex-col gap-1">
+                    <span className="min-w-0 truncate text-sm font-medium" title={item.name}>
+                      {item.name}
                     </span>
-                  )}
-                </div>
-              ))
+                    {item.memory > 0 && (
+                      <div className="flex items-center gap-2">
+                        <span className="shrink-0 text-[0.65rem] tabular-nums text-muted-foreground">
+                          {used > 0
+                            ? `${formatBytes(used)} / ${formatBytes(item.memory)}`
+                            : `${formatBytes(item.memory)} 显存`}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <Meter percent={(used / item.memory) * 100} color={palette.gpu.color} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             ) : (
               <p className="text-sm text-muted-foreground">正在读取显卡信息…</p>
             )}
           </div>
 
           <div className="flex flex-col gap-2">
-            <span className="text-xs font-medium text-muted-foreground">内存</span>
+            <SectionLabel icon={MemoryStick}>内存条</SectionLabel>
             {snapshot && snapshot.memoryModules.length > 0 ? (
-              snapshot.memoryModules.map((memory) => (
-                <div
-                  key={`${memory.partNumber}-${memory.capacity}`}
-                  className="flex items-baseline justify-between gap-3 text-sm"
-                >
-                  <span className="truncate font-medium">
-                    {[memory.manufacturer, memory.partNumber].filter(Boolean).join(" ") || "内存条"}
-                  </span>
-                  <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {[
-                      memory.memoryType,
-                      memory.speed > 0 ? `${memory.speed} MHz` : "",
-                      formatBytes(memory.capacity),
-                    ]
-                      .filter(Boolean)
-                      .join(" · ")}
-                  </span>
-                </div>
-              ))
+              <MemorySlots modules={snapshot.memoryModules} />
             ) : (
               <p className="text-sm text-muted-foreground">正在读取内存信息…</p>
             )}
@@ -200,8 +219,10 @@ export function MonitorPanel() {
       <div className="grid gap-4 sm:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>系统信息</CardTitle>
-            <CardDescription>主机与运行状态。</CardDescription>
+            <CardTitleWithHint
+              title="系统信息"
+              hint="主机名、系统版本、本机内网地址与开机时长。"
+            />
           </CardHeader>
           <CardContent className="flex flex-col gap-2">
             <InfoRow label="主机名" value={snapshot?.hostname ?? "—"} />
@@ -216,8 +237,7 @@ export function MonitorPanel() {
 
         <Card>
           <CardHeader>
-            <CardTitle>磁盘</CardTitle>
-            <CardDescription>各分区已用 / 总量。</CardDescription>
+            <CardTitleWithHint title="磁盘" hint="各分区已用 / 总量；可移动盘与分区类型都在标签旁。" />
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             {snapshot && snapshot.disks.length > 0 ? (
@@ -233,9 +253,12 @@ export function MonitorPanel() {
 }
 
 /** 进程列表：CPU / 内存排序 + 结束进程（受保护进程禁用按钮）。 */
-function ProcessListCard() {
+function ProcessListCard({ cpuColor }: { cpuColor: string }) {
   const { processes, sort, setSort, kill, error } = useProcessList();
   const [killing, setKilling] = useState<number | null>(null);
+  // 一屏先放 8 条：进程列表是最"字最多"的一块，默认只露出头部，想看全再展开。
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? processes : processes.slice(0, 8);
 
   const handleKill = async (process: ProcessInfo) => {
     if (process.protected || killing !== null) return;
@@ -258,30 +281,28 @@ function ProcessListCard() {
   return (
     <Card>
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle>进程</CardTitle>
-            <CardDescription>
-              按{sort === "cpu" ? " CPU " : "内存 "}占用排序，每 3 秒刷新，最多 20 个。
-            </CardDescription>
-          </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <Button
-              variant={sort === "cpu" ? "secondary" : "outline"}
-              size="xs"
-              onClick={() => setSort("cpu")}
-            >
-              CPU
-            </Button>
-            <Button
-              variant={sort === "memory" ? "secondary" : "outline"}
-              size="xs"
-              onClick={() => setSort("memory")}
-            >
-              内存
-            </Button>
-          </div>
-        </div>
+        <CardTitleWithHint
+          title="进程"
+          hint="按 CPU 或内存占用排序，每 3 秒刷新，最多 20 个；系统关键进程标注为受保护、不能结束。横条是该进程占整机 CPU 的比例。"
+          action={
+            <div className="flex shrink-0 items-center gap-1">
+              <Button
+                variant={sort === "cpu" ? "secondary" : "outline"}
+                size="xs"
+                onClick={() => setSort("cpu")}
+              >
+                CPU
+              </Button>
+              <Button
+                variant={sort === "memory" ? "secondary" : "outline"}
+                size="xs"
+                onClick={() => setSort("memory")}
+              >
+                内存
+              </Button>
+            </div>
+          }
+        />
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         {error && <p className="text-xs text-destructive">读取进程失败：{error}</p>}
@@ -289,8 +310,8 @@ function ProcessListCard() {
           <p className="text-sm text-muted-foreground">正在读取进程…</p>
         ) : (
           <div className="flex flex-col divide-y divide-border/50">
-            {processes.map((process) => (
-              <div key={process.pid} className="flex items-center gap-3 py-1.5">
+            {shown.map((process) => (
+              <div key={process.pid} className="flex items-center gap-2.5 py-1.5">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
                     <span className="truncate text-sm font-medium">{process.name}</span>
@@ -304,8 +325,11 @@ function ProcessListCard() {
                     {process.exe ? ` · ${process.exe}` : ""}
                   </p>
                 </div>
+                <div className="hidden w-20 shrink-0 lg:block">
+                  <Meter percent={process.cpuUsage} color={cpuColor} />
+                </div>
                 <span
-                  className="w-16 shrink-0 text-right text-xs tabular-nums"
+                  className="w-11 shrink-0 text-right text-xs tabular-nums"
                   title="占整机 CPU 的百分比"
                 >
                   {process.cpuUsage < 10
@@ -313,7 +337,10 @@ function ProcessListCard() {
                     : Math.round(process.cpuUsage)}
                   %
                 </span>
-                <span className="w-20 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
+                <span
+                  className="hidden w-16 shrink-0 truncate text-right text-[0.65rem] tabular-nums text-muted-foreground sm:block"
+                  title={formatBytes(process.memory)}
+                >
                   {formatBytes(process.memory)}
                 </span>
                 <Button
@@ -330,6 +357,16 @@ function ProcessListCard() {
             ))}
           </div>
         )}
+        {processes.length > 8 && (
+          <Button
+            variant="ghost"
+            size="xs"
+            className="mt-1 self-start text-muted-foreground"
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded ? "收起" : `全部 ${processes.length} 个`}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );
@@ -339,33 +376,195 @@ interface MetricCardProps {
   title: string;
   hint: string;
   value: string;
+  /** 0–100 的占比，用来画数值下面那条计量条；null = 还没采到。 */
+  percent: number | null;
+  color: string;
   series: ChartSeries[];
   xs: number[];
   ys: (number | null)[][];
   max?: number;
 }
 
-function MetricCard({ title, hint, value, series, xs, ys, max }: MetricCardProps) {
+function MetricCard({ title, hint, value, percent, color, series, xs, ys, max }: MetricCardProps) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>{hint}</CardDescription>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="size-2 shrink-0 rounded-full"
+              style={{ background: color }}
+              aria-hidden="true"
+            />
+            <CardTitle>{title}</CardTitle>
+          </div>
+          <span
+            className="max-w-[62%] truncate text-[0.65rem] tabular-nums text-muted-foreground"
+            title={hint}
+          >
+            {hint}
+          </span>
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <span className="font-heading text-2xl font-medium tabular-nums">{value}</span>
+        <Meter percent={percent ?? 0} color={color} />
         <MetricChart xs={xs} ys={ys} series={series} max={max} />
       </CardContent>
     </Card>
   );
 }
 
-function RateValue({ label, value }: { label: string; value: number }) {
+/** 下载 / 上传一条：箭头方块 + 速率 + 归一化速率条。 */
+function RateBar({
+  direction,
+  value,
+  peak,
+  color,
+}: {
+  direction: "down" | "up";
+  value: number;
+  peak: number;
+  color: string;
+}) {
+  const Icon = direction === "down" ? ArrowDown : ArrowUp;
   return (
-    <span className="flex items-baseline gap-1.5">
-      <span className="font-heading text-xl font-medium tabular-nums">{formatRate(value)}</span>
-      <span className="text-xs text-muted-foreground">{label}</span>
+    <div className="flex items-center gap-2.5">
+      <span
+        className="flex size-8 shrink-0 items-center justify-center rounded-lg"
+        style={{
+          background: `color-mix(in srgb, ${color} 16%, transparent)`,
+          color,
+        }}
+        aria-hidden="true"
+      >
+        <Icon className="size-4" />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <span className="font-heading text-lg leading-none tabular-nums">
+          {formatRate(value)}
+        </span>
+        <Meter percent={peak > 0 ? (value / peak) * 100 : 0} color={color} height={3} />
+      </div>
+    </div>
+  );
+}
+
+/** 计量条：宽度变化走 `.meter-fill`（620ms 缓出，不回弹）。 */
+function Meter({
+  percent,
+  color,
+  height = 4,
+}: {
+  percent: number;
+  color: string;
+  height?: number;
+}) {
+  const width = Math.max(0, Math.min(100, percent));
+  return (
+    <div
+      className="w-full overflow-hidden rounded-full bg-muted"
+      style={{ height }}
+      role="presentation"
+    >
+      <div
+        className="meter-fill h-full rounded-full"
+        style={{ width: `${width}%`, background: color }}
+      />
+    </div>
+  );
+}
+
+/** 硬件里的型号小卡：图标方块 + 一行值（悬停看全称）。 */
+function SpecChip({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: typeof Cpu;
+  label: string;
+  value: string;
+}) {
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5">
+      <span
+        className="flex size-7 shrink-0 items-center justify-center rounded-md"
+        style={{
+          background: "color-mix(in srgb, var(--brand) 14%, transparent)",
+          color: "var(--brand)",
+        }}
+        aria-hidden="true"
+      >
+        <Icon className="size-3.5" />
+      </span>
+      <div className="flex min-w-0 flex-col">
+        <span className="text-[0.6rem] uppercase tracking-wide text-muted-foreground">
+          {label}
+        </span>
+        <span className="truncate text-xs font-medium" title={value}>
+          {value}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function SectionLabel({ icon: Icon, children }: { icon: typeof Cpu; children: string }) {
+  return (
+    <span className="flex items-center gap-1 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">
+      <Icon className="size-3" aria-hidden="true" />
+      {children}
     </span>
+  );
+}
+
+/** 内存条按插槽画成竖条：高度按容量相对最大那条的比例，鼠标悬停看型号 / 频率。 */
+function MemorySlots({
+  modules,
+}: {
+  modules: { manufacturer: string; partNumber: string; capacity: number; speed: number; memoryType: string }[];
+}) {
+  const max = Math.max(1, ...modules.map((m) => m.capacity));
+  return (
+    <div className="flex flex-wrap items-end gap-3">
+      {modules.map((memory) => {
+        const fill = (memory.capacity / max) * 100;
+        const detail = [
+          [memory.manufacturer, memory.partNumber].filter(Boolean).join(" ") || "内存条",
+          memory.memoryType,
+          memory.speed > 0 ? `${memory.speed} MHz` : "",
+          formatBytes(memory.capacity),
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        return (
+          <div
+            key={`${memory.partNumber}-${memory.capacity}`}
+            className="flex w-10 flex-col items-center gap-1"
+            title={detail}
+          >
+            <div className="relative flex h-16 w-full items-end overflow-hidden rounded-md ring-1 ring-border/60 bg-muted/40">
+              <div
+                className="meter-fill w-full rounded-t-[2px]"
+                style={{
+                  height: `${Math.max(6, fill)}%`,
+                  background: "color-mix(in srgb, var(--brand) 72%, transparent)",
+                }}
+              />
+              {/* 底部金手指：几道浅色竖线，让方块读起来像一根内存条 */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex h-2 justify-around px-1">
+                <span className="w-px bg-background/60" />
+                <span className="w-px bg-background/60" />
+                <span className="w-px bg-background/60" />
+              </div>
+            </div>
+            <span className="text-[0.6rem] tabular-nums text-muted-foreground">
+              {formatBytes(memory.capacity)}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
@@ -373,7 +572,12 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4 text-sm">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="truncate text-right font-medium">{value}</span>
+      <span
+        className="min-w-0 truncate text-right font-medium"
+        title={value}
+      >
+        {value}
+      </span>
     </div>
   );
 }
@@ -386,24 +590,33 @@ function DiskRow({ disk }: { disk: DiskInfo }) {
   return (
     <div className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
-        <span className="flex items-center gap-2">
+        <span className="flex min-w-0 flex-wrap items-center gap-2">
           <span className="font-medium">{label}</span>
           {disk.name && <span className="text-xs text-muted-foreground">{disk.name}</span>}
           <Badge variant="secondary">{disk.kind}</Badge>
           {disk.isRemovable && <Badge variant="outline">可移动</Badge>}
         </span>
-        <span className="text-xs tabular-nums text-muted-foreground">
-          {formatBytes(used)} / {formatBytes(disk.total)}（{formatPercent(percent)}）
+        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+          {formatBytes(used)} / {formatBytes(disk.total)}
         </span>
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className="h-full rounded-full bg-primary"
+          className="meter-fill h-full rounded-full bg-primary"
           style={{ width: `${Math.min(100, percent)}%` }}
         />
       </div>
     </div>
   );
+}
+
+/** 一条序列的峰值（跳过还没采到的点）。 */
+function peakOf(values: (number | null)[]) {
+  let peak = 0;
+  for (const value of values) {
+    if (value !== null && value > peak) peak = value;
+  }
+  return peak;
 }
 
 /** 解析出实际生效的暗色状态（`system` 时跟随系统）。 */
