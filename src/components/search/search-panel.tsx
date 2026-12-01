@@ -7,7 +7,8 @@ import { PageHeader } from "@/components/app/page-header";
 import { SearchResultList } from "@/components/search/search-result-list";
 import { SearchIndexStatus } from "@/components/search/search-status";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Input } from "@/components/ui/input";
 import { useFileSearch } from "@/hooks/use-file-search";
 import { useNoteSearch } from "@/hooks/use-note-search";
@@ -162,8 +163,10 @@ export function SearchPanel() {
       {query.trim() && (
         <Card>
           <CardHeader>
-            <CardTitle>速记</CardTitle>
-            <CardDescription>同时检索笔记标题与正文。</CardDescription>
+            <CardTitleWithHint
+              title="速记"
+              hint="同时检索笔记标题与正文；点击结果即在浮层窗口打开那条笔记。"
+            />
           </CardHeader>
           <CardContent>
             {noteHits.length === 0 ? (
@@ -199,10 +202,10 @@ export function SearchPanel() {
       {!enabled ? (
         <Card>
           <CardHeader>
-            <CardTitle>文件搜索还没有开启</CardTitle>
-            <CardDescription>
-              开启后会在后台为常用目录建立文件名索引，不联网、不读取文件内容。
-            </CardDescription>
+            <CardTitleWithHint
+              title="文件搜索还没有开启"
+              hint="开启后会在后台为常用目录建立文件名索引（只扫文件名，不联网、不读取文件内容），索引在 6 小时内复用，过期才自动重建。"
+            />
           </CardHeader>
           <CardContent>
             <Button variant="outline" onClick={() => setActiveView("settings")}>
@@ -237,12 +240,14 @@ export function SearchPanel() {
 
           <Card>
             <CardHeader>
-              <CardTitle>索引范围</CardTitle>
-              <CardDescription>
-                {customRoots.length > 0
-                  ? "只索引下列目录；改动会立即触发一次重建。"
-                  : "当前使用默认的常用目录（桌面 / 文档 / 下载 / 图片）；添加自定义目录后可自行增删。"}
-              </CardDescription>
+              <CardTitleWithHint
+                title="索引范围"
+                hint={
+                  customRoots.length > 0
+                    ? "只索引下列目录；增删目录会立即触发一次重建。"
+                    : "当前使用默认的常用目录（桌面 / 文档 / 下载 / 图片）；添加自定义目录之后就只能自己增删了。"
+                }
+              />
             </CardHeader>
             <CardContent className="flex flex-col gap-2">
               {effectiveRoots.length === 0 ? (

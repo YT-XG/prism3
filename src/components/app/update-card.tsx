@@ -1,6 +1,8 @@
 import { useState } from "react";
 
 import {
+  AlertTriangle,
+  CheckCircle2,
   Download,
   ExternalLink,
   FolderOpen,
@@ -10,17 +12,12 @@ import {
   RotateCcw,
   ShieldCheck,
   X,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import {
   Dialog,
   DialogContent,
@@ -32,6 +29,7 @@ import {
 import { useUpdate } from "@/hooks/use-update";
 import { formatBytes } from "@/lib/format";
 import type { UpdateState } from "@/lib/ipc";
+import { cn } from "@/lib/utils";
 
 /**
  * 设置页「软件更新」卡片。
@@ -53,8 +51,7 @@ export function UpdateCard() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>软件更新</CardTitle>
-          <CardDescription>正在读取更新状态…</CardDescription>
+          <CardTitleWithHint title="软件更新" hint="正在读取更新状态…" />
         </CardHeader>
       </Card>
     );
@@ -78,25 +75,27 @@ export function UpdateCard() {
     <>
       <Card>
         <CardHeader>
-          <CardTitle>软件更新</CardTitle>
-          <CardDescription>
-            启动时自动检查并下载新版本，校验通过后下次启动时自动安装；安装包由第三方服务器
-            提供，经 SHA-256 校验后静默覆盖安装。
-          </CardDescription>
+          <CardTitleWithHint
+            title="软件更新"
+            hint="启动 3 秒后静默检查并自动下载新版本，通过 SHA-256 校验后写入待安装记录，下次启动时自动静默覆盖安装（也可以在下面「立即重启并安装」）。安装包由第三方服务器提供、GitHub 作兜底，Gitee 只做跳板。开发模式不检查也不安装，联调时把 PRISM3_UPDATE_ANCHOR 指向本地 latest.json 即可。"
+          />
         </CardHeader>
 
         <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-xs text-muted-foreground">当前版本 v{state.currentVersion}</span>
-            {state.status === "downloaded" && (
-              <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
-                <ShieldCheck className="size-3.5" />
-                已校验，待安装
-              </span>
-            )}
+          <div className="flex items-center gap-3">
+            <StatusGlyph status={state.status} />
+            <div className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm font-medium">{statusText(state)}</span>
+              <span className="text-xs text-muted-foreground">当前版本 v{state.currentVersion}</span>
+            </div>
           </div>
 
-          <p className="text-sm">{statusText(state)}</p>
+          {state.status === "downloaded" && (
+            <div className="flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
+              已校验，下次启动自动安装
+            </div>
+          )}
 
           {state.notes && (
             <p className="whitespace-pre-wrap text-xs text-muted-foreground">{state.notes}</p>
@@ -136,9 +135,7 @@ export function UpdateCard() {
 
           {isDev && (
             <p className="text-xs text-muted-foreground">
-              开发模式不自动检查、也不执行安装。联调时设置
-              <code className="mx-1 rounded bg-muted px-1 py-0.5">PRISM3_UPDATE_ANCHOR</code>
-              指向本地 latest.json 即可检查与下载。
+              DEV：不检查也不安装（可用 PRISM3_UPDATE_ANCHOR 指向本地清单联调）
             </p>
           )}
 
@@ -203,15 +200,13 @@ export function UpdateCard() {
         </CardContent>
 
         {!isDev && (
-          <CardFooter className="justify-between gap-3">
-            <span className="text-xs text-muted-foreground">
-              不比较版本号，直接重新下载并安装最新版（用于验证安装链路）。
-            </span>
+          <CardFooter className="justify-end">
             <Button
               variant="ghost"
               size="sm"
               disabled={busy || state.status === "paused" || state.status === "downloaded"}
               onClick={() => setReinstallOpen(true)}
+              title="不比较版本号，直接重新下载并安装最新版（用于验证安装链路）"
             >
               <RotateCcw data-icon="inline-start" />
               重新安装
@@ -276,16 +271,53 @@ function statusText(state: UpdateState): string {
     case "upToDate":
       return "已是最新版本";
     case "available":
-      return `发现新版本 v${state.version ?? ""}，准备下载…`;
+      return `发现新版本 v${state.version ?? ""}`;
     case "downloading":
       return `正在下载 v${state.version ?? ""}…`;
     case "paused":
       return `下载已暂停${state.progress == null ? "" : `（${state.progress}%）`}`;
     case "downloaded":
-      return `v${state.version ?? ""} 已下载并通过 SHA-256 校验，下次启动时自动安装`;
+      return `v${state.version ?? ""} 已下载`;
     case "error":
       return "更新失败";
     default:
       return "未知状态";
   }
+}
+
+/** 状态图标块：一眼看出「在检查 / 最新 / 下载中 / 已就绪 / 出错」，不用再读一句话。 */
+function StatusGlyph({ status }: { status: UpdateState["status"] }) {
+  const map: Record<string, { icon: LucideIcon; className: string; spin?: boolean }> = {
+    idle: { icon: RefreshCw, className: "bg-muted text-muted-foreground" },
+    checking: { icon: RefreshCw, className: "bg-brand-soft text-brand", spin: true },
+    upToDate: {
+      icon: CheckCircle2,
+      className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    },
+    available: { icon: Download, className: "bg-brand-soft text-brand" },
+    downloading: { icon: Download, className: "bg-brand-soft text-brand", spin: false },
+    paused: {
+      icon: Pause,
+      className: "bg-amber-500/10 text-amber-600 dark:text-amber-500",
+    },
+    downloaded: {
+      icon: ShieldCheck,
+      className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+    },
+    error: { icon: AlertTriangle, className: "bg-destructive/10 text-destructive" },
+  };
+  const entry = map[status] ?? map.idle;
+  const Icon = entry.icon;
+
+  return (
+    <span
+      className={cn(
+        "flex size-11 shrink-0 items-center justify-center rounded-xl transition-colors duration-300",
+        entry.className,
+      )}
+      aria-hidden
+    >
+      <Icon className={cn("size-5", entry.spin && "animate-spin")} />
+    </span>
+  );
 }

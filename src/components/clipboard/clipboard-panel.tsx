@@ -7,7 +7,8 @@ import { ClipboardEditDialog } from "@/components/clipboard/clipboard-edit-dialo
 import { ClipboardList } from "@/components/clipboard/clipboard-list";
 import { ClipboardStatus } from "@/components/clipboard/clipboard-status";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClipboardList } from "@/hooks/use-clipboard-list";
@@ -147,10 +148,10 @@ export function ClipboardPanel() {
       {!enabled ? (
         <Card>
           <CardHeader>
-            <CardTitle>剪贴板历史还没有开启</CardTitle>
-            <CardDescription>
-              开启后会在后台记录复制过的文本与图片（只存在本机，不联网）；保留天数可自行设置。
-            </CardDescription>
+            <CardTitleWithHint
+              title="剪贴板历史还没有开启"
+              hint="开启后会在后台记录复制过的文本与图片（只存本机、不联网），保留天数可在设置里改；文本可编辑，点击一条即回到上一个窗口并粘贴。"
+            />
           </CardHeader>
           <CardContent>
             <Button variant="outline" onClick={() => setActiveView("settings")}>
