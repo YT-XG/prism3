@@ -1,16 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { AlarmClock, CalendarDays, Power, Timer } from "lucide-react";
 import { toast } from "sonner";
 
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -104,6 +99,12 @@ export function ShutdownPanel() {
   const [days, setDays] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
 
+  /**
+   * 环形进度需要一个「满格」参考值。计划新建或重新排期时把当时的剩余量记下来，
+   * 之后每秒递减 —— 中途打开页面也能从当时的位置开始画，而不是凭空猜总时长。
+   */
+  const totalRef = useRef(0);
+
   // 有正在执行的计划时，页签跟随真实模式；空闲时保留用户当前选择。
   useEffect(() => {
     if (state.mode) setMode(state.mode);
@@ -115,6 +116,13 @@ export function ShutdownPanel() {
     if (state.dailyTime) setTime(state.dailyTime);
     setDays(state.weekdays.length === 0 ? [] : [...state.weekdays].sort((a, b) => a - b));
   }, [state.dailyTime, state.weekdays]);
+
+  // 截止时刻变了（新计划 / 重新排期）就重置满格参考值。
+  useEffect(() => {
+    totalRef.current = state.deadlineSecs != null ? Math.max(0, remainingSecs ?? 0) : 0;
+    // 只在截止时刻变化时重置，不跟每秒的 remainingSecs 走。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.deadlineSecs]);
 
   const startCountdown = async (value: number) => {
     if (!Number.isFinite(value)) {
@@ -187,45 +195,52 @@ export function ShutdownPanel() {
     <div className="flex flex-col gap-4">
       <Card>
         <CardHeader>
-          <CardTitle>定时关机</CardTitle>
-          <CardDescription>
-            到点后由 Windows 关闭计算机；请在关机前保存好工作，未保存的程序可能被系统阻止关闭。
-          </CardDescription>
+          <CardTitleWithHint
+            title="定时关机"
+            hint="到点由 Windows 关机，关机前请保存好工作（未保存的程序可能被系统拦下）。倒计时交给系统，关掉 Prism3 也不会取消；每天定时由 Prism3 排期，需要应用保持运行（关闭主窗口收进托盘、开机自启默认开启），退出应用即停止排期。要中止请在本页点「取消计划」。"
+          />
         </CardHeader>
         <CardContent className="flex flex-col gap-5">
           {state.active ? (
-            <div className="flex flex-col gap-4 rounded-xl bg-brand-soft/60 px-4 py-5">
-              <div className="flex items-center gap-3">
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-brand text-primary-foreground">
-                  {isDaily ? (
-                    <CalendarDays className="size-5" aria-hidden />
-                  ) : (
-                    <AlarmClock className="size-5" aria-hidden />
-                  )}
-                </span>
-                <div className="flex min-w-0 flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">
-                    {isDaily
-                      ? `${formatDays(state.weekdays)} ${state.dailyTime ?? ""} 关机 · 距离下一次`
-                      : "倒计时关机 · 距离关机还有"}
+            <div className="flex flex-wrap items-center gap-6 rounded-xl bg-brand-soft/50 px-5 py-5">
+              <CountdownRing
+                remainingSecs={remainingSecs}
+                totalSecs={totalRef.current}
+                daily={isDaily}
+                deadlineSecs={state.deadlineSecs}
+              />
+
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-brand text-primary-foreground">
+                    {isDaily ? (
+                      <CalendarDays className="size-4" aria-hidden />
+                    ) : (
+                      <AlarmClock className="size-4" aria-hidden />
+                    )}
                   </span>
-                  <span className="font-mono text-3xl font-semibold leading-none tabular-nums text-foreground">
-                    {remainingSecs != null ? formatRemaining(remainingSecs) : "--:--"}
+                  <span className="text-sm font-medium">
+                    {isDaily
+                      ? `${formatDays(state.weekdays)} ${state.dailyTime ?? ""} 关机`
+                      : "倒计时关机"}
                   </span>
                 </div>
-              </div>
 
-              {state.deadlineSecs != null && (
-                <p className="text-xs text-muted-foreground">
-                  将于 {formatDeadline(state.deadlineSecs)} 关机
-                  {isDaily ? "；关机后需等 Prism3 下次启动（默认开机自启）继续排期" : ""}
-                </p>
-              )}
+                {state.deadlineSecs != null && (
+                  <span className="text-xs text-muted-foreground">
+                    将于 {formatDeadline(state.deadlineSecs)} 关机
+                  </span>
+                )}
 
-              <div>
-                <Button variant="outline" disabled={busy} onClick={() => void cancel()}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-1 self-start"
+                  disabled={busy}
+                  onClick={() => void cancel()}
+                >
                   <Power data-icon="inline-start" />
-                  取消关机计划
+                  取消计划
                 </Button>
               </div>
             </div>
@@ -247,23 +262,33 @@ export function ShutdownPanel() {
               {mode === "countdown" ? (
                 <>
                   <div className="flex flex-col gap-2">
-                    <Label>快速设置</Label>
+                    <Label className="text-xs font-normal text-muted-foreground">快速设置</Label>
                     <div className="grid grid-cols-4 gap-2">
                       {PRESETS.map((preset) => (
-                        <Button
+                        <button
                           key={preset.minutes}
-                          variant="outline"
+                          type="button"
                           disabled={busy}
                           onClick={() => void startCountdown(preset.minutes)}
+                          className="group flex flex-col items-center gap-0.5 rounded-xl bg-muted/50 py-2.5 transition-colors hover:bg-brand-soft focus-visible:ring-2 focus-visible:ring-brand/40 focus-visible:outline-none disabled:opacity-50"
                         >
-                          {preset.label}
-                        </Button>
+                          <Timer
+                            className="size-3.5 text-muted-foreground transition-colors group-hover:text-brand"
+                            aria-hidden
+                          />
+                          <span className="font-heading text-lg leading-none tabular-nums">
+                            {preset.minutes}
+                          </span>
+                          <span className="text-[0.6rem] text-muted-foreground">分钟</span>
+                        </button>
                       ))}
                     </div>
                   </div>
 
                   <div className="flex flex-col gap-2">
-                    <Label htmlFor="shutdown-minutes">自定义分钟数</Label>
+                    <Label htmlFor="shutdown-minutes" className="text-xs font-normal text-muted-foreground">
+                      自定义分钟数（1 分钟 – 24 小时）
+                    </Label>
                     <div className="flex flex-wrap items-center gap-2">
                       <Input
                         id="shutdown-minutes"
@@ -278,12 +303,10 @@ export function ShutdownPanel() {
                             startCustomCountdown();
                           }
                         }}
-                        className="h-8 w-28 text-xs"
+                        className="h-8 w-24 text-xs tabular-nums"
                       />
-                      <span className="text-xs text-muted-foreground">
-                        分钟（1 分钟 – 24 小时）
-                      </span>
-                      <Button disabled={busy} onClick={startCustomCountdown}>
+                      <span className="text-xs text-muted-foreground">分</span>
+                      <Button size="sm" disabled={busy} onClick={startCustomCountdown}>
                         <Timer data-icon="inline-start" />
                         开始倒计时
                       </Button>
@@ -293,30 +316,27 @@ export function ShutdownPanel() {
               ) : (
                 <>
                   <div className="flex flex-col gap-2">
-                    <Label htmlFor="shutdown-time">关机时间</Label>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <Label
+                      htmlFor="shutdown-time"
+                      className="text-xs font-normal text-muted-foreground"
+                    >
+                      关机时间
+                    </Label>
+                    <div className="flex flex-wrap items-center gap-3">
                       <Input
                         id="shutdown-time"
                         type="time"
                         value={time}
                         onChange={(event) => setTime(event.target.value)}
-                        className="h-8 w-32 text-xs"
+                        className="h-9 w-32 font-mono text-sm tabular-nums"
                       />
-                      <span className="text-xs text-muted-foreground">每天到这个时刻关机</span>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <Label>重复</Label>
                       <div className="flex gap-1">
                         {[
                           { label: "每天", value: EVERY_DAY },
                           { label: "工作日", value: WORKDAYS },
                           { label: "周末", value: WEEKEND },
                         ].map((option) => {
-                          const active =
-                            option.value.join(",") === selectedDays.join(",");
+                          const active = option.value.join(",") === selectedDays.join(",");
                           return (
                             <button
                               key={option.label}
@@ -338,8 +358,11 @@ export function ShutdownPanel() {
                         })}
                       </div>
                     </div>
+                  </div>
 
-                    <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-col gap-2">
+                    <Label className="text-xs font-normal text-muted-foreground">重复</Label>
+                    <div className="grid grid-cols-7 gap-1.5">
                       {WEEKDAYS.map((day) => {
                         const active = selectedDays.includes(day.value);
                         return (
@@ -350,43 +373,103 @@ export function ShutdownPanel() {
                             aria-label={`周${day.label}`}
                             onClick={() => toggleDay(day.value)}
                             className={cn(
-                              "size-8 rounded-full text-xs transition-colors",
+                              "flex h-10 flex-col items-center justify-center gap-0.5 rounded-lg text-xs transition-all",
                               active
-                                ? "bg-brand text-primary-foreground"
-                                : "bg-muted text-muted-foreground hover:bg-muted/70 hover:text-foreground",
+                                ? "bg-brand text-primary-foreground shadow-sm"
+                                : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
                             )}
                           >
-                            {day.label}
+                            <span className="text-[0.6rem] opacity-70">周</span>
+                            <span className="text-sm font-medium leading-none">{day.label}</span>
                           </button>
                         );
                       })}
                     </div>
-                    <span className="text-xs text-muted-foreground">
-                      当前：{formatDays(days)} {time || "--:--"} 关机
+                    <span className="text-xs tabular-nums text-muted-foreground">
+                      {formatDays(days)} · {time || "--:--"}
                     </span>
                   </div>
 
                   <div>
-                    <Button disabled={busy} onClick={() => void saveDaily()}>
+                    <Button size="sm" disabled={busy} onClick={() => void saveDaily()}>
                       <CalendarDays data-icon="inline-start" />
                       保存定时
                     </Button>
                   </div>
-
-                  <p className="text-xs text-muted-foreground">
-                    每天定时依赖 Prism3 保持运行（关闭主窗口会收进托盘，开机自启默认开启）；
-                    要中止请先回到本页点「取消关机计划」。
-                  </p>
                 </>
               )}
             </>
           )}
         </CardContent>
       </Card>
+    </div>
+  );
+}
 
-      <p className="px-1 text-xs text-muted-foreground">
-        倒计时由系统维护，关掉 Prism3 也不会取消；每天定时由本应用调度，退出应用即停止排期。
-      </p>
+/** 剩余时间环：外圈走 `.gauge-arc`（620ms 缓出），中间是剩余时间与截止时刻。 */
+function CountdownRing({
+  remainingSecs,
+  totalSecs,
+  daily,
+  deadlineSecs,
+}: {
+  remainingSecs: number | null;
+  totalSecs: number;
+  daily: boolean;
+  deadlineSecs: number | null;
+}) {
+  const size = 148;
+  const stroke = 7;
+  const radius = (size - stroke) / 2;
+  const circumference = 2 * Math.PI * radius;
+  const remaining = Math.max(0, remainingSecs ?? 0);
+  const ratio = totalSecs > 0 ? Math.min(1, remaining / totalSecs) : 0;
+
+  return (
+    <div
+      className="relative shrink-0"
+      style={{ width: size, height: size }}
+      role="timer"
+      aria-live="off"
+    >
+      <svg width={size} height={size} className="absolute inset-0" aria-hidden>
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="currentColor"
+          strokeWidth={stroke}
+          className="text-border"
+        />
+        <circle
+          cx={size / 2}
+          cy={size / 2}
+          r={radius}
+          fill="none"
+          stroke="var(--brand)"
+          strokeWidth={stroke}
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={circumference * (1 - ratio)}
+          className="gauge-arc"
+          style={{ transform: "rotate(-90deg)", transformOrigin: "center" }}
+        />
+      </svg>
+
+      <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
+        <span className="text-[0.6rem] uppercase tracking-wider text-muted-foreground">
+          {daily ? "距下次关机" : "距关机"}
+        </span>
+        <span className="font-mono text-2xl font-semibold leading-none tabular-nums">
+          {remainingSecs != null ? formatRemaining(remainingSecs) : "--:--"}
+        </span>
+        {deadlineSecs != null && (
+          <span className="text-[0.6rem] tabular-nums text-muted-foreground">
+            {formatDeadline(deadlineSecs)}
+          </span>
+        )}
+      </div>
     </div>
   );
 }

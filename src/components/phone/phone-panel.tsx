@@ -24,13 +24,8 @@ import { PhonePad, type PadGesture } from "@/components/phone/phone-pad";
 import { PhoneWirelessDialog } from "@/components/phone/phone-wireless-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import { CardTitleWithHint } from "@/components/ui/card-info";
 import { usePhone } from "@/hooks/use-phone";
 import { ipc, type PhoneKey } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
@@ -41,7 +36,7 @@ const KEY_ACTIONS: { key: PhoneKey; label: string; icon: LucideIcon }[] = [
   { key: "wake", label: "唤醒", icon: Sun },
   { key: "back", label: "返回", icon: CornerUpLeft },
   { key: "home", label: "主页", icon: House },
-  { key: "recents", label: "最近任务", icon: Layers },
+  { key: "recents", label: "最近", icon: Layers },
   { key: "volumeDown", label: "音量-", icon: Volume1 },
   { key: "volumeUp", label: "音量+", icon: Volume2 },
 ];
@@ -172,20 +167,20 @@ export function PhonePanel() {
       <PageHeader
         title="手机"
         badge={
-          <div className="flex flex-wrap items-center gap-1.5">
-            <Badge variant={ready ? "secondary" : "outline"} className="max-w-[180px] truncate">
-              {deviceLabel}
-            </Badge>
-            {ready ? <Badge variant="outline">数位板</Badge> : null}
-          </div>
+          <Badge variant={ready ? "secondary" : "outline"} className="max-w-[180px] gap-1.5 truncate">
+            <span
+              className={cn(
+                "size-1.5 shrink-0 rounded-full",
+                ready ? "bg-emerald-500" : "bg-muted-foreground/50",
+              )}
+              aria-hidden
+            />
+            {deviceLabel}
+          </Badge>
         }
         actions={
           <div className="flex items-center gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => setWirelessOpen(true)}
-            >
+            <Button size="sm" variant="ghost" onClick={() => setWirelessOpen(true)}>
               <Wifi />
               无线
             </Button>
@@ -219,75 +214,66 @@ export function PhonePanel() {
         // 早先两种情况共用「正在探测…」这一张卡，探测一失败页面就永远停在探测中，
         // 既看不到原因也没有重试入口——那正是「点了没反应」的观感来源之一。
         probing ? (
-          <Card>
-            <CardHeader>
-              <CardTitle>正在探测 adb 与设备…</CardTitle>
-              <CardDescription>首次会顺手拉起 adb server，可能要多等一两秒。</CardDescription>
-            </CardHeader>
-          </Card>
+          <StatusCard
+            icon={Smartphone}
+            tone="busy"
+            title="正在探测设备"
+            hint="首次会顺手拉起 adb server，可能要一两秒。"
+          />
         ) : (
-          <Card>
-            <CardHeader>
-              <CardTitle>探测失败</CardTitle>
-              <CardDescription>
-                {error ?? "没能读到 adb 与设备状态。点「重新检测」再试一次。"}
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Button variant="outline" onClick={() => void probe()} disabled={probing}>
+          <StatusCard
+            icon={Smartphone}
+            tone="warn"
+            title="探测失败"
+            hint={error ?? "没能读到 adb 与设备状态，点「重新检测」再试一次。"}
+            actions={
+              <Button variant="outline" size="sm" onClick={() => void probe()} disabled={probing}>
                 <RefreshCw className={cn(probing && "animate-spin")} />
                 重新检测
               </Button>
-            </CardContent>
-          </Card>
+            }
+          />
         )
       ) : !status.adbFound ? (
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Smartphone className="size-4" />
-              还没有 adb
-            </CardTitle>
-            <CardDescription>
-              手机控制靠 adb 注入触摸与按键。可以在这里下载一份 platform-tools（约 8 MB），
-              它只解压到应用数据目录，不会写系统 PATH；也可以指定你已经装好的 adb.exe。
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-center gap-2">
-            <Button onClick={() => void downloadAdb()} disabled={installing}>
-              <Download />
-              {installing ? "正在下载…" : "下载 platform-tools"}
-            </Button>
-            <Button variant="outline" onClick={() => void pickAdb()} disabled={installing}>
-              <FolderOpen />
-              手动指定 adb.exe
-            </Button>
-            {error ? <p className="w-full text-xs text-destructive">{error}</p> : null}
-          </CardContent>
-        </Card>
+        <StatusCard
+          icon={Download}
+          tone="warn"
+          title="还没有 adb"
+          hint="手机控制靠 adb 注入触摸与按键。这里下载的 platform-tools（约 8 MB）只解压到应用数据目录，不写系统 PATH；也可以指定你已经装好的 adb.exe。"
+          actions={
+            <>
+              <Button size="sm" onClick={() => void downloadAdb()} disabled={installing}>
+                <Download data-icon="inline-start" />
+                {installing ? "正在下载…" : "下载 platform-tools"}
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => void pickAdb()} disabled={installing}>
+                <FolderOpen data-icon="inline-start" />
+                指定 adb.exe
+              </Button>
+            </>
+          }
+          footer={error ? <p className="text-xs text-destructive">{error}</p> : null}
+        />
       ) : !ready ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {status.devices.length === 0 ? "没检测到手机" : "等待手机授权"}
-            </CardTitle>
-            <CardDescription>
-              {status.devices.length === 0
-                ? "用数据线连上电脑、打开「开发者选项 → USB 调试」，连接方式选「传输文件（MTP）」——仅充电不会出现 ADB 接口。"
-                : `手机上会弹出「允许 USB 调试吗？」，勾选「一律允许」再点允许。没有弹窗就拔插一次数据线，或到开发者选项里点「撤销 USB 调试授权」再来一次。（当前状态：${
-                    device?.state ?? "未知"
-                  }）`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button variant="outline" onClick={() => void probe()} disabled={probing}>
+        <StatusCard
+          icon={Smartphone}
+          tone="warn"
+          title={status.devices.length === 0 ? "没检测到手机" : "等待手机授权"}
+          hint={
+            status.devices.length === 0
+              ? "用数据线连上电脑、打开「开发者选项 → USB 调试」，连接方式选「传输文件（MTP）」——仅充电不会出现 ADB 接口。"
+              : `手机上会弹出「允许 USB 调试吗？」，勾选「一律允许」再点允许。没有弹窗就拔插一次数据线，或到开发者选项里点「撤销 USB 调试授权」再来一次。（当前状态：${
+                  device?.state ?? "未知"
+                }）`
+          }
+          actions={
+            <>
+              <Button variant="outline" size="sm" onClick={() => void probe()} disabled={probing}>
                 <RefreshCw className={cn(probing && "animate-spin")} />
                 重新检测
               </Button>
-              {status.devices.length > 1 ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {status.devices.map((item) => (
+              {status.devices.length > 1
+                ? status.devices.map((item) => (
                     <Button
                       key={item.serial}
                       size="sm"
@@ -296,41 +282,48 @@ export function PhonePanel() {
                     >
                       {item.model || item.serial}
                     </Button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-            {status.error ? (
-              <p className="text-xs text-destructive">{status.error}</p>
-            ) : null}
-          </CardContent>
-        </Card>
+                  ))
+                : null}
+            </>
+          }
+          footer={
+            status.error ? <p className="text-xs text-destructive">{status.error}</p> : null
+          }
+        />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           {/* 板面占满剩余高度：它越大，一次拖动换算出来的行程越细腻。 */}
           <PhonePad className="min-h-[200px] flex-1" onDrag={handleDrag} />
 
-          <div className="flex flex-wrap items-center justify-center gap-1.5">
-            <Button onClick={lock} disabled={busy !== null}>
-              <Lock />
-              锁屏
-            </Button>
-            {KEY_ACTIONS.map(({ key, label, icon: Icon }) => (
-              <Button
-                key={key}
-                size="sm"
-                variant="outline"
-                disabled={busy !== null}
-                onClick={() => {
-                  if (!serial) return;
-                  void runAction(() => ipc.phoneKey(serial, key));
-                }}
-                aria-label={label}
-              >
-                <Icon />
-                {label}
-              </Button>
-            ))}
+          <div className="flex items-center justify-center gap-2">
+            <button
+              type="button"
+              disabled={busy !== null}
+              onClick={lock}
+              className="group flex w-[74px] shrink-0 flex-col items-center gap-1 rounded-2xl bg-brand px-2 py-2.5 text-primary-foreground shadow-sm transition-transform hover:brightness-110 active:scale-[0.97] disabled:opacity-50"
+            >
+              <Lock className="size-5" aria-hidden />
+              <span className="text-[0.65rem] leading-none">锁屏</span>
+            </button>
+
+            <div className="grid flex-1 grid-cols-6 gap-1.5">
+              {KEY_ACTIONS.map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-label={label}
+                  disabled={busy !== null}
+                  onClick={() => {
+                    if (!serial) return;
+                    void runAction(() => ipc.phoneKey(serial, key));
+                  }}
+                  className="flex flex-col items-center gap-1 rounded-2xl bg-muted/50 py-2.5 text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-[0.97] disabled:opacity-50"
+                >
+                  <Icon className="size-5" aria-hidden />
+                  <span className="text-[0.65rem] leading-none">{label}</span>
+                </button>
+              ))}
+            </div>
           </div>
 
           {status.devices.length > 1 ? (
@@ -357,5 +350,57 @@ export function PhonePanel() {
         onChanged={() => void probe()}
       />
     </div>
+  );
+}
+
+/**
+ * 「不通」状态卡：一块大图标 + 一行标题 + 若干按键，说明收进 ⓘ。
+ *
+ * 这四种状态（探测中 / 探测失败 / 没有 adb / 未授权）以前各有一大段 `CardDescription`，
+ * 正文读起来像说明书；改成图形优先之后，原因只有想深究时才去点 ⓘ。
+ */
+function StatusCard({
+  icon: Icon,
+  tone,
+  title,
+  hint,
+  actions,
+  footer,
+}: {
+  icon: LucideIcon;
+  tone: "busy" | "warn";
+  title: string;
+  hint: string;
+  actions?: React.ReactNode;
+  footer?: React.ReactNode;
+}) {
+  return (
+    <Card className="card-enter">
+      <CardHeader>
+        <CardTitleWithHint title={title} hint={hint} />
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-center gap-4">
+          <div
+            className={cn(
+              "flex size-14 shrink-0 items-center justify-center rounded-2xl",
+              tone === "busy"
+                ? "bg-brand-soft text-brand status-breathe"
+                : "bg-amber-500/10 text-amber-500",
+            )}
+          >
+            <Icon className={cn("size-6", tone === "busy" && "animate-pulse")} aria-hidden />
+          </div>
+          <div className="flex min-w-0 flex-col gap-1">
+            <span className="text-sm font-medium">{title}</span>
+            <span className="line-clamp-2 text-xs text-muted-foreground">
+              {hint.split("。")[0]}
+            </span>
+          </div>
+        </div>
+        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {footer}
+      </CardContent>
+    </Card>
   );
 }
