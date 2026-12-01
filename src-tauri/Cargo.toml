@@ -82,6 +82,9 @@ semver = "1"
 windows = { version = "0.62", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
+    # 蓝牙通用电量读的是 PnP 设备属性（{104ea319-…} pid 2，见 bluetooth_battery.rs），
+    # DEVPROPKEY / DEVPKEY_Device_FriendlyName 都在 Properties 模块里。
+    "Win32_Devices_Properties",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Dxgi",

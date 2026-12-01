@@ -1,5 +1,6 @@
 mod autostart;
 mod ble;
+mod bluetooth_battery;
 mod clipboard;
 mod commands;
 mod config;
@@ -201,6 +202,9 @@ pub fn run() {
 
             // 多品牌无线外设电量（Logitech HID++ / CompX / 标准 HID）：同样按需（见 wireless.rs）。
             app.manage(wireless::WirelessState::new());
+
+            // 蓝牙通用电量（Windows PnP 属性）：只读属性，不连设备、不起线程（见 bluetooth_battery.rs）。
+            app.manage(bluetooth_battery::BluetoothBatteryState::new());
 
             // 定时关机：只记截止时刻，真正的关机计划由 Windows 的 `shutdown /s /t` 维护（见 power.rs）。
             app.manage(power::ShutdownStore::new());
@@ -413,6 +417,8 @@ pub fn run() {
             commands::get_mouse_battery,
             commands::read_wireless_batteries,
             commands::get_wireless_batteries,
+            commands::read_bluetooth_batteries,
+            commands::get_bluetooth_batteries,
             commands::get_clipboard_state,
             commands::search_clipboard,
             commands::get_clipboard_text,

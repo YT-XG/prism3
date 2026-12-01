@@ -370,6 +370,26 @@ html[data-wallpaper] main h1 + p {
     animation: card-in 260ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
   }
 
+  /*
+   * 设备页磁贴：错峰入场，带一点过冲后落位。
+   *
+   * 手感取自 daozai 的弹簧模型（略欠阻尼：冲过目标再回来），但只用一次 320ms 的
+   * 关键帧，不逐帧驱动物理量——设备页的电量是分钟级轮询，不需要为它常驻一条
+   * requestAnimationFrame；比纯 `ease-out` 多出的那点回弹就够「有重量」了。
+   */
+  .tile-in {
+    animation: tile-in 320ms cubic-bezier(0.34, 1.28, 0.64, 1) both;
+    animation-delay: calc(var(--i, 0) * 36ms);
+  }
+  /* 电量环填充：松手式缓出，和磁贴的落位同一节奏（值变化时只有弧长在动）。 */
+  .gauge-arc {
+    transition: stroke-dashoffset 620ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  /* 在线状态点：只在「已连接」时呼吸，4s 一轮、幅度很小。 */
+  .status-breathe {
+    animation: status-breathe 4s ease-in-out infinite;
+  }
+
   /* ---- 桌面壁纸层 ---- */
   .desktop-wallpaper {
     position: absolute;
@@ -567,9 +587,34 @@ html[data-wallpaper] main h1 + p {
   }
 }
 
+@keyframes tile-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.972);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes status-breathe {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.92);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .view-enter,
   .card-enter,
+  .tile-in,
+  .status-breathe,
   .rise-in,
   .drop-in,
   .menu-in,

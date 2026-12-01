@@ -1,4 +1,10 @@
-import type { BatteryReading, BleState, MouseBattery, WirelessBattery } from "@/lib/ipc";
+import type {
+  BatteryReading,
+  BleState,
+  BluetoothBattery,
+  MouseBattery,
+  WirelessBattery,
+} from "@/lib/ipc";
 import { displayDeviceName } from "@/lib/ble-format";
 
 /**
@@ -44,6 +50,22 @@ export type ConnectedDevice =
       charging: boolean | null;
       /** 百分比是否由电压估算（界面显示「约」）。 */
       approx: boolean;
+    }
+  | {
+      /** 蓝牙通用电量（Windows PnP 属性）：第三方耳机、手环、手表、部分键鼠。 */
+      kind: "bluetooth";
+      id: string;
+      name: string;
+      /** 用于去重与展示的 MAC。 */
+      address: string;
+      category: BluetoothBattery["kind"];
+      /** 读数来源：`windows`。 */
+      source: string;
+      /** `null` = 未上报（不是 0%）。 */
+      percent: number | null;
+      /** 该来源不提供充电状态，恒为 `null`。 */
+      charging: boolean | null;
+      approx: boolean;
     };
 
 /**
@@ -61,6 +83,7 @@ export function connectedDevices(
   earbuds: BleState | null,
   mouse: MouseBattery,
   wireless: WirelessBattery[] = [],
+  bluetooth: BluetoothBattery[] = [],
 ): ConnectedDevice[] {
   const devices: ConnectedDevice[] = [];
 
@@ -103,7 +126,54 @@ export function connectedDevices(
     });
   }
 
+  // 蓝牙通用电量：只收有读数的条目，并跳过已经由上面几条来源列出的同一台设备
+  // （同一副耳机会同时出现在 `ble:state`（地址一致）与 Windows 属性里，不能列两遍；
+  // 鼠标 / 外设的 PnP 值与 HID 专用读数也可能同时存在，按名字去重）。
+  const known = new Set<string>();
+  const knownNames = new Set<string>();
+  if (earbuds?.address) known.add(normalizeAddress(earbuds.address));
+  for (const device of devices) knownNames.add(normalizeName(device.name));
+  for (const battery of bluetooth) {
+    const address = normalizeAddress(battery.address);
+    if (known.has(address)) continue;
+    if (battery.percent === null) continue;
+    const name = cleanName(battery.name);
+    // PnP 名字与 HID 侧同一台设备只差不可见字符 / 大小写，按名字再挡一次。
+    if (name && knownNames.has(normalizeName(name))) continue;
+    known.add(address);
+    if (name) knownNames.add(normalizeName(name));
+    devices.push({
+      kind: "bluetooth",
+      id: battery.id,
+      name: name || battery.address,
+      address: battery.address,
+      category: battery.kind,
+      source: battery.source,
+      percent: battery.percent,
+      charging: battery.charging,
+      approx: battery.approx,
+    });
+  }
+
   return devices;
+}
+
+/** 比较 MAC 时统一成大写去分隔符：`ble:state` 与 PnP 属性的格式不一定一样。 */
+function normalizeAddress(value: string): string {
+  return value.replace(/[:\-]/g, "").toUpperCase();
+}
+
+/** 比较名字时去掉空格 / 标点 / 不可见字符，只留字母数字。 */
+function normalizeName(value: string): string {
+  return value.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
+/** PnP 的 FriendlyName 里常混着私有区字符（缺字形的方块），显示前剔掉。 */
+function cleanName(value: string): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f\ue000-\uf8ff\ufffd]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /** 耳机状态标签：只列**设备真的在报**的项，推导值（如本地记忆的自适应）跟随降噪一起出现。 */
@@ -144,4 +214,12 @@ export function wirelessBatterySummary(
   }
   const value = `${device.approx ? "约 " : ""}${device.percent}%`;
   return device.charging === true ? `${value} · 充电中` : value;
+}
+
+/** 蓝牙通用电量一句话摘要：来源不提供充电状态，只有百分比。 */
+export function bluetoothBatterySummary(
+  device: Extract<ConnectedDevice, { kind: "bluetooth" }>,
+): string {
+  if (device.percent === null) return "未上报电量";
+  return `${device.approx ? "约 " : ""}${device.percent}%`;
 }

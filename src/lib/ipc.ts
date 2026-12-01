@@ -53,6 +53,34 @@ export interface WirelessBattery {
 }
 
 /**
+ * 一台蓝牙设备的通用电量读数（与 Rust 侧 `BluetoothBattery` 一一对应）。
+ *
+ * 数据源见 `src-tauri/src/bluetooth_battery.rs`：Windows 给已连接蓝牙设备缓存的
+ * PnP 电量属性（系统自己通过 BAS `0x180F` 读到的那一份）。只读属性，不连设备，
+ * 所以不带充电状态（`charging` 恒为 `null`，不是「没在充电」）。
+ */
+export interface BluetoothBattery {
+  /** 稳定标识：`bt:<MAC 小写去冒号>`。 */
+  id: string;
+  /** Windows 设备友好名；空串表示系统没有存名字（前端回落到地址）。 */
+  name: string;
+  /** 冒号分隔的 MAC，与 `ble:state` 的 `address` 同格式。 */
+  address: string;
+  /** `headset` / `earbuds` / `mouse` / `keyboard` / `watch` / `band` / `other`。 */
+  kind: "headset" | "earbuds" | "mouse" | "keyboard" | "watch" | "band" | "other";
+  /** 电量百分比；`null` = 未上报（不是 0%）。 */
+  percent: number | null;
+  /** 充电状态：该来源不提供，恒为 `null`。 */
+  charging: boolean | null;
+  /** 读数来源：`windows`。 */
+  source: string;
+  /** 百分比是否由电压估算（本来源恒为 `false`）。 */
+  approx: boolean;
+  /** 此刻在场（PnP 节点存在）。 */
+  connected: boolean;
+}
+
+/**
  * 一台通过 adb 看到的 Android 设备（与 Rust 侧 `PhoneDevice` 一一对应）。
  *
  * `state` 是 adb 的原话：`device` = 已授权、可截屏与注入；`unauthorized` = 手机上
@@ -758,6 +786,10 @@ export const ipc = {
   readWirelessBatteries: () => invoke<WirelessBattery[]>("read_wireless_batteries"),
   /** 读取缓存的多品牌无线外设电量（窗口挂载 / 热重载后兜底拉取）。 */
   getWirelessBatteries: () => invoke<WirelessBattery[]>("get_wireless_batteries"),
+  /** 读一轮蓝牙通用电量（Windows PnP 设备属性；设备页按可见性轮询）。 */
+  readBluetoothBatteries: () => invoke<BluetoothBattery[]>("read_bluetooth_batteries"),
+  /** 读取缓存的蓝牙通用电量（窗口挂载 / 热重载后兜底拉取）。 */
+  getBluetoothBatteries: () => invoke<BluetoothBattery[]>("get_bluetooth_batteries"),
   /** 探测 adb 与已连接手机（手机页挂载、点「刷新」、下载完 adb 后各调一次）。 */
   phoneStatus: () => invoke<PhoneStatus>("phone_status"),
   /** 下载并解压 platform-tools（约 8 MB）；完成后返回新的探测结果。 */

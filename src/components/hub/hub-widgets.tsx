@@ -1,4 +1,5 @@
 import { useEarbuds } from "@/hooks/use-earbuds";
+import { useBluetoothBatteries } from "@/hooks/use-bluetooth-batteries";
 import { useMouseBattery } from "@/hooks/use-mouse-battery";
 import { useWirelessBatteries } from "@/hooks/use-wireless-batteries";
 import { connectedDevices } from "@/lib/devices";
@@ -18,7 +19,8 @@ export function HubDevicesWidget({ active }: { active: boolean }) {
   // 组合窗口是隐藏而非卸载：失焦时停表，别让后台窗口还在按 30s / 60s 读 HID。
   const mouse = useMouseBattery(active);
   const wireless = useWirelessBatteries(active);
-  const devices = connectedDevices(earbuds.state, mouse, wireless);
+  const bluetooth = useBluetoothBatteries(active);
+  const devices = connectedDevices(earbuds.state, mouse, wireless, bluetooth);
 
   return (
     <DeviceSummaryList

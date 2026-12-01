@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 
 import { DeviceSummaryList, BatteryBar } from "@/components/devices/device-summary-list";
 import { useEarbuds } from "@/hooks/use-earbuds";
+import { useBluetoothBatteries } from "@/hooks/use-bluetooth-batteries";
 import { useMouseBattery } from "@/hooks/use-mouse-battery";
 import { useWirelessBatteries } from "@/hooks/use-wireless-batteries";
 import { connectedDevices } from "@/lib/devices";
@@ -44,13 +45,14 @@ export function DeviceTray() {
   const earbuds = useEarbuds();
   const mouse = useMouseBattery(true);
   const wireless = useWirelessBatteries(true);
+  const bluetooth = useBluetoothBatteries(true);
   const setActiveView = useAppStore((state) => state.setActiveView);
   // 显示方式由设置页决定（默认「进度条 + 百分比」）；未知值回退默认。
   const style = useAppStore((state) => state.config?.batteryTrayStyle ?? "barPercent");
   const showBar = style !== "percent";
   const showPercent = style !== "bar";
 
-  const devices = connectedDevices(earbuds.state, mouse, wireless);
+  const devices = connectedDevices(earbuds.state, mouse, wireless, bluetooth);
 
   const columns: TrayDevice[] = devices.slice(0, 3).map((device) => {
     if (device.kind === "earbuds") {
@@ -83,6 +85,7 @@ export function DeviceTray() {
         {
           label: null,
           percent: device.percent,
+          // 蓝牙通用电量来自系统读数，不是电压估算。
           approx: device.kind === "wireless" && device.approx,
         },
       ],

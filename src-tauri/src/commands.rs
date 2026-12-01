@@ -28,6 +28,7 @@ use crate::repo::{note, note_folder, note_link, tag, work_log};
 use crate::status::{self, AppStatus, AppStatusState};
 use crate::updater::{self, UpdateSnapshot};
 use crate::wireless::{self, WirelessBattery, WirelessState};
+use crate::bluetooth_battery::{self, BluetoothBattery, BluetoothBatteryState};
 
 use std::sync::atomic::Ordering;
 
@@ -991,6 +992,22 @@ pub fn read_wireless_batteries(state: State<'_, WirelessState>) -> AppResult<Vec
 /// 读取缓存的多品牌无线外设电量（窗口挂载 / 热重载后兜底拉取）。
 #[tauri::command]
 pub fn get_wireless_batteries(state: State<'_, WirelessState>) -> Vec<WirelessBattery> {
+    state.current()
+}
+
+/// 读一轮蓝牙设备的通用电量（Windows PnP 设备属性；见 `bluetooth_battery.rs`）。
+///
+/// 只读系统属性，不建立 BLE 连接、不发厂商命令，因此可以跟着设备页的可见性轮询。
+#[tauri::command(async)]
+pub fn read_bluetooth_batteries(
+    state: State<'_, BluetoothBatteryState>,
+) -> Vec<BluetoothBattery> {
+    state.store(bluetooth_battery::read_all())
+}
+
+/// 读取缓存的蓝牙通用电量（窗口挂载 / 热重载后兜底拉取）。
+#[tauri::command]
+pub fn get_bluetooth_batteries(state: State<'_, BluetoothBatteryState>) -> Vec<BluetoothBattery> {
     state.current()
 }
 /// 读取蓝牙耳机会话状态（窗口挂载时兜底拉取：事件不缓存）。

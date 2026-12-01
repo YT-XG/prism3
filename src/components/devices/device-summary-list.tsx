@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 
 import {
+  Activity,
   BatteryCharging,
   Headphones,
   Keyboard,
   MonitorSmartphone,
   Mouse,
+  Watch,
   Zap,
 } from "lucide-react";
 
@@ -13,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { oneBudUnavailable } from "@/lib/ble-format";
 import type { ConnectedDevice } from "@/lib/devices";
 import {
+  bluetoothBatterySummary,
   earbudsBatterySummary,
   mouseBatterySummary,
   wirelessBatterySummary,
@@ -139,22 +142,28 @@ export function DeviceSummaryList({
         const icon =
           device.kind === "mouse"
             ? Mouse
-            : device.category === "keyboard"
-              ? Keyboard
-              : device.category === "headset"
-                ? Headphones
-                : Mouse;
+            : device.kind === "bluetooth" && device.category === "watch"
+              ? Watch
+              : device.kind === "bluetooth" && device.category === "band"
+                ? Activity
+                : device.category === "keyboard"
+                  ? Keyboard
+                  : device.category === "headset" || device.category === "earbuds"
+                    ? Headphones
+                    : Mouse;
         const percent = device.percent;
         const charging = device.charging === true;
-        const approx = device.kind === "wireless" && device.approx;
+        const approx = device.kind !== "mouse" && device.approx;
         const subtitle =
-          device.kind === "mouse"
-            ? percent === null
-              ? mouseBatterySummary(device)
-              : device.subtitle
-            : percent === null
-              ? wirelessBatterySummary(device)
-              : device.subtitle;
+          device.kind === "bluetooth"
+            ? bluetoothBatterySummary(device)
+            : device.kind === "mouse"
+              ? percent === null
+                ? mouseBatterySummary(device)
+                : device.subtitle
+              : percent === null
+                ? wirelessBatterySummary(device)
+                : device.subtitle;
 
         return (
           <DeviceCard key={device.id} compact={compact}>
