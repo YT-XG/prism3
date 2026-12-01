@@ -398,14 +398,22 @@ export function PhoneBossPanel() {
       </button>
 
       <div className="flex h-10 w-[124px] shrink-0 items-center gap-1 rounded-lg bg-[#10141c] p-1">
-        {/* 拖动手柄：点阵把手本身没有点击行为，直接把内置拖拽区挂在这里最稳
-            （`data-tauri-drag-region` 走的是窗口命中测试，按下即拖）。
-            胶囊里的「同步」按键与它相邻，按键上不带这个属性，点按钮不会变成拖窗。 */}
+        {/* 拖动手柄：点阵把手本身没有点击行为，按下即拖。
+            **这里必须自己调 `startDragging()`，不能只挂 `data-tauri-drag-region`**：
+            那条属性是原生命中测试，只认「光标正下方那个元素」自己带属性——手柄里画的是
+            `GripVertical` 那个 `<svg>`，点上去命中的是它，于是整块手柄点了没反应
+            （顶栏能用是因为它写的是 `data-tauri-drag-region="deep"`，会往上找祖先）。
+            胶囊里的「同步」按键与它相邻，按键上不接拖动，点按钮不会变成拖窗。 */}
         <div
-          data-tauri-drag-region
+          onPointerDown={(event) => {
+            if (event.button !== 0) return;
+            void getCurrentWindow().startDragging().catch((cause) => {
+              void logError(`拖动挂件失败：${String(cause)}`);
+            });
+          }}
           className="flex h-full w-4 shrink-0 cursor-grab items-center justify-center text-white/35 active:cursor-grabbing"
         >
-          <GripVertical className="size-3" />
+          <GripVertical className="pointer-events-none size-3" />
         </div>
 
         {/* 唯一的按键：左键点 = 同步（锁屏），滚轮上下滚 = 竖滑一次。 */}
