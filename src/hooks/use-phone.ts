@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { ipc, type PhoneStatus, type WirelessInfo } from "@/lib/ipc";
 
@@ -60,17 +60,12 @@ export function usePhoneWireless() {
   };
 }
 
-/** 设备分辨率的像素尺寸（= 一帧截图的原始尺寸，坐标换算也以它为准）。 */
-export interface PhoneFrameSize {
-  width: number;
-  height: number;
-}
-
 /**
  * adb / 设备探测。
  *
- * 只做「读环境」与两个动作（下载 adb、记住选中的设备），不碰镜像循环——
- * 镜像有自己的生命周期（开关、可见性），混在一起会让卸载清理变得难写。
+ * 只做「读环境」与两个动作（下载 adb、记住选中的设备），**不碰任何预览循环**——
+ * 手机页已经不再拉截图（0.7–3 帧/秒的镜像看着卡），手势改走数位板（`PhonePad`）。
+ * 后端 `phone_screencap` 仍然在（随时可以把预览加回来），只是界面不再调用。
  */
 export function usePhone() {
   const [status, setStatus] = useState<PhoneStatus | null>(null);
@@ -124,105 +119,4 @@ export function usePhone() {
   }, []);
 
   return { status, probing, installing, error, probe, install, select };
-}
-
-/**
- * 镜像循环：**一帧接一帧**地拉 `screencap`，画到 canvas 上。
- *
- * 用 canvas 而不是每帧换一个 `<img src=blob:>`：后者要不停 `createObjectURL` /
- * `revokeObjectURL`，回收早一帧就会闪一下，而且还得靠 `img.onload` 纠正时序。
- * canvas 是直接覆盖绘制，不存在「新旧帧交替」的那一帧。
- *
- * 抽成 hook 而不是写进组件，是为了让「开/关」「换设备」「卸载」的清理集中在一处：
- * 任何一次清理漏掉 `cancelled`，都会留下一个永远在截屏的循环。
- */
-export function usePhoneMirror({
-  canvasRef,
-  serial,
-  enabled,
-}: {
-  canvasRef: RefObject<HTMLCanvasElement | null>;
-  serial: string | null;
-  enabled: boolean;
-}) {
-  const [size, setSize] = useState<PhoneFrameSize | null>(null);
-  const [fps, setFps] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const sizeRef = useRef<PhoneFrameSize | null>(null);
-
-  useEffect(() => {
-    if (!serial || !enabled) {
-      setFps(0);
-      return;
-    }
-
-    let cancelled = false;
-    let timer: number | undefined;
-    let last = 0;
-    const stamps: number[] = [];
-
-    const loop = async () => {
-      if (cancelled) return;
-      let delay = 30;
-
-      // 窗口被最小化 / 被隐藏时不抓帧：手机每帧都要真的截一次屏，
-      // 看不见的时候继续拉只是白白耗电。
-      if (typeof document !== "undefined" && document.hidden) {
-        setFps(0);
-        timer = window.setTimeout(() => void loop(), 800);
-        return;
-      }
-
-      try {
-        const buffer = await ipc.phoneScreencap(serial);
-        if (cancelled) return;
-
-        const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
-        if (cancelled) {
-          bitmap.close();
-          return;
-        }
-        const canvas = canvasRef.current;
-        if (canvas) {
-          if (canvas.width !== bitmap.width || canvas.height !== bitmap.height) {
-            canvas.width = bitmap.width;
-            canvas.height = bitmap.height;
-          }
-          canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
-        }
-        const next = { width: bitmap.width, height: bitmap.height };
-        bitmap.close();
-
-        if (sizeRef.current?.width !== next.width || sizeRef.current?.height !== next.height) {
-          sizeRef.current = next;
-          setSize(next);
-        }
-        setError(null);
-
-        const now = performance.now();
-        if (last > 0) {
-          stamps.push(now - last);
-          while (stamps.length > 8) stamps.shift();
-          const average = stamps.reduce((sum, value) => sum + value, 0) / stamps.length;
-          if (average > 0) setFps(Math.round(1000 / average));
-        }
-        last = now;
-      } catch (cause) {
-        if (cancelled) return;
-        setError(String(cause));
-        // 设备掉线 / 正在锁屏这类瞬时失败会自己恢复，放慢节奏继续试。
-        delay = 1200;
-      } finally {
-        if (!cancelled) timer = window.setTimeout(() => void loop(), delay);
-      }
-    };
-
-    void loop();
-    return () => {
-      cancelled = true;
-      if (timer !== undefined) window.clearTimeout(timer);
-    };
-  }, [canvasRef, enabled, serial]);
-
-  return { size, fps, error };
 }

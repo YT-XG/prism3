@@ -605,6 +605,79 @@ pub fn swipe_vertical(
     run_shell(&adb.path, &serial, &args, "滑动")
 }
 
+/// 板面拖满一个板宽 / 板高时，屏幕滑过多少（0.7 = 七成屏幕）。
+///
+/// 刻意不到 1.0：换算出来的终点会被 `PAD_MARGIN` 夹进安全区，标称的「满行程」
+/// 其实走不满，留一点余量反而让手感更线性。
+const PAD_TRAVEL: f64 = 0.7;
+/// 屏幕边缘的安全留白（比例）：避让状态栏与手势导航区，滑动不从这里起落。
+const PAD_MARGIN: f64 = 0.08;
+/// 换算出的位移不足这么多像素就当「没动」：`input swipe` 距离过短会被系统当成点击，
+/// 那一下点在哪完全随机，比「什么也没发生」糟糕得多。
+const PAD_MIN_TRAVEL: i32 = 8;
+
+/// 纯函数：把**归一化位移**换算成屏幕上的起点 / 终点（设备像素）。
+///
+/// 起点固定在画面中心；`dx` / `dy` 是「拖动距离 ÷ 板面尺寸」，范围夹到 −1…1。
+/// 方向与手指一致：`dy < 0`（手指往上拖）→ 屏幕上从下往上滑，内容跟着往上走。
+pub fn pad_endpoints(width: u32, height: u32, dx: f64, dy: f64) -> ((i32, i32), (i32, i32)) {
+    let width = width as f64;
+    let height = height as f64;
+    let dx = dx.clamp(-1.0, 1.0);
+    let dy = dy.clamp(-1.0, 1.0);
+
+    let start = (width / 2.0, height / 2.0);
+    let end_x = (start.0 + dx * width * PAD_TRAVEL)
+        .clamp(width * PAD_MARGIN, width * (1.0 - PAD_MARGIN));
+    let end_y = (start.1 + dy * height * PAD_TRAVEL)
+        .clamp(height * PAD_MARGIN, height * (1.0 - PAD_MARGIN));
+
+    (
+        (start.0 as i32, start.1 as i32),
+        (end_x as i32, end_y as i32),
+    )
+}
+
+/// 数位板（触控板）手势：把「在板面上的拖动」换算成手机上的一次滑动。
+///
+/// 没有预览画面时，点按是盲点（而且短滑动会被当成点击），所以这一路**只做滑动**：
+/// 起点固定在画面中心，位移由 `pad_endpoints` 换算，时长取用户真实拖动时长——
+/// 所以「快甩」就是一次高速 fling，「慢拖」就是一次缓慢拖动，和笔记本触控板一个手感。
+pub fn pad_swipe(
+    app: &AppHandle,
+    serial: &str,
+    dx: f64,
+    dy: f64,
+    duration_ms: u32,
+) -> AppResult<()> {
+    let serial = checked_serial(serial)?;
+    let adb = require_adb(app)?;
+    let (width, height) = read_screen_size(&adb.path, &serial)
+        .ok_or_else(|| AppError::Other("读不到手机屏幕尺寸，无法滑动".into()))?;
+
+    // 横屏时 `wm size` 报的仍是竖屏尺寸，滑动轴会与画面不一致——与 `swipe_vertical`
+    // 同一取舍：这一路只做快速盲滑，可以接受。
+    let ((from_x, from_y), (to_x, to_y)) = pad_endpoints(width, height, dx, dy);
+    if (from_x - to_x).abs() < PAD_MIN_TRAVEL && (from_y - to_y).abs() < PAD_MIN_TRAVEL {
+        return Ok(());
+    }
+
+    let duration = duration_ms.clamp(80, 900);
+    log::debug!(
+        "数位板滑动：dx={dx:.3} dy={dy:.3} → ({from_x}, {from_y}) → ({to_x}, {to_y}) {duration}ms"
+    );
+    let args = vec![
+        "input".to_string(),
+        "swipe".to_string(),
+        from_x.to_string(),
+        from_y.to_string(),
+        to_x.to_string(),
+        to_y.to_string(),
+        duration.to_string(),
+    ];
+    run_shell(&adb.path, &serial, &args, "滑动")
+}
+
 /// 读当前屏幕尺寸：优先 `Override size`（用户改过分辨率 / 缩放时才是真实可用尺寸），
 /// 没有则用 `Physical size`。
 fn read_screen_size(adb: &Path, serial: &str) -> Option<(u32, u32)> {
@@ -1510,5 +1583,37 @@ adb-25102RKBEC-def456	_adb-tls-pairing._tcp	192.168.137.232:39111
         assert_eq!(parse_screen_size("garbage"), None);
         assert_eq!(parse_screen_size("Physical size: 0x0"), None);
         assert_eq!(parse_screen_size("Physical size: 1080"), None);
+    }
+
+    #[test]
+    fn pad_endpoints_follow_the_finger_direction() {
+        // 1200×2608 屏：起点永远是画面中心 (600, 1304)。
+        let (start, end) = pad_endpoints(1200, 2608, 0.0, 0.0);
+        assert_eq!(start, (600, 1304));
+        assert_eq!(end, start);
+
+        // 手指往上拖（dy < 0）→ 屏幕上从下往上滑：终点在起点上方。
+        let (start, end) = pad_endpoints(1200, 2608, 0.0, -1.0);
+        assert_eq!(start, (600, 1304));
+        assert_eq!(end, (600, 208)); // 1304 − 2608×0.7 会被夹到 8% 的安全线
+        assert!(end.1 < start.1);
+
+        // 手指往下拖 → 终点在起点下方，同样被夹在 92% 的安全线。
+        let (_, end) = pad_endpoints(1200, 2608, 0.0, 1.0);
+        assert_eq!(end, (600, 2399));
+
+        // 横向同理：dx 0.5 只走七成行程的一半。
+        let (start, end) = pad_endpoints(1200, 2608, 0.5, 0.0);
+        assert_eq!(start, (600, 1304));
+        assert_eq!(end, (1020, 1304));
+    }
+
+    #[test]
+    fn pad_endpoints_clamp_out_of_range_input() {
+        // 前端传进来的归一化位移理论上不会越界，但夹住它比让手势飞到屏幕外便宜得多。
+        let (_, big) = pad_endpoints(1200, 2608, 2.0, 2.0);
+        let (_, full) = pad_endpoints(1200, 2608, 1.0, 1.0);
+        assert_eq!(big, full);
+        assert_eq!(big, (1104, 2399)); // 92% 线
     }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { open } from "@tauri-apps/plugin-dialog";
 import {
@@ -9,8 +9,6 @@ import {
   House,
   Layers,
   Lock,
-  Pause,
-  Play,
   RefreshCw,
   Smartphone,
   Sun,
@@ -22,6 +20,7 @@ import {
 import { toast } from "sonner";
 
 import { PageHeader } from "@/components/app/page-header";
+import { PhonePad, type PadGesture } from "@/components/phone/phone-pad";
 import { PhoneWirelessDialog } from "@/components/phone/phone-wireless-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,15 +31,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { usePhone, usePhoneMirror } from "@/hooks/use-phone";
+import { usePhone } from "@/hooks/use-phone";
 import { ipc, type PhoneKey } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
-/** 点按与滑动的分界（设备像素）：手指抖一下不算滑动。 */
-const TAP_THRESHOLD = 14;
-
-/** 镜像区的辅助按键（锁屏单独做主按钮，它是这一页的主诉求）。 */
+/** 数位板下方的辅助按键（锁屏单独做主按钮，它是这一页最常用的动作）。 */
 const KEY_ACTIONS: { key: PhoneKey; label: string; icon: LucideIcon }[] = [
   { key: "wake", label: "唤醒", icon: Sun },
   { key: "back", label: "返回", icon: CornerUpLeft },
@@ -50,17 +46,16 @@ const KEY_ACTIONS: { key: PhoneKey; label: string; icon: LucideIcon }[] = [
   { key: "volumeUp", label: "音量+", icon: Volume2 },
 ];
 
-interface Point {
-  x: number;
-  y: number;
-}
-
 /**
- * 「手机」页：用数据线连着的那台 Android 手机的**镜像 + 触控 + 锁屏**。
+ * 「手机」页：用数据线连着的那台 Android 手机的**数位板 + 按键 + 锁屏**。
  *
- * 三件事都走 adb（见 `src-tauri/src/phone.rs`）：截屏轮询当画面，
- * 画布上的点按/拖动换算成设备坐标后注入 `input tap` / `input swipe`，
- * 锁屏走 `KEYCODE_SLEEP`（不生效才退电源键，且读不到屏幕状态时不乱按）。
+ * **这一页不再显示截图镜像**：`screencap` 一轮要 0.6–1.4 秒（实测 0.7–3 帧/秒），
+ * 看着卡、还得一直给手机充电；换成笔记本触控板式的板面之后，手势是实时的
+ * （一次 `input swipe` 只要 ~70 ms），滑起来跟手。
+ *
+ * 代价是「点按某个具体位置」做不了了（盲点等于乱点），所以导航靠下面那排按键：
+ * 唤醒 / 返回 / 主页 / 最近任务 / 音量。锁屏走 `KEYCODE_SLEEP`
+ * （不生效才退电源键，且读不到屏幕状态时绝不乱按）。
  *
  * 页面本身的四种「不通」状态都要说清楚原因，不能只留一片空白：
  * 没有 adb → 可一键下载；没有设备 → 查线/查调试开关；未授权 → 去手机上点允许。
@@ -69,27 +64,15 @@ export function PhonePanel() {
   const { status, probing, installing, error, probe, install, select } = usePhone();
   const saveConfig = useAppStore((state) => state.saveConfig);
 
-  const [playing, setPlaying] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   /** 老板模式悬浮窗是否已经打开（窗口是独立进程内的 WebView，状态以 Rust 侧为准）。 */
   const [boss, setBoss] = useState(false);
   /** 无线调试对话框（切到 Wi-Fi 后拔线，手机就不再充电）。 */
   const [wirelessOpen, setWirelessOpen] = useState(false);
-  const [box, setBox] = useState({ width: 0, height: 0 });
-  const [trail, setTrail] = useState<{ from: Point; to: Point } | null>(null);
-
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const stageRef = useRef<HTMLDivElement | null>(null);
-  const dragRef = useRef<{ start: Point; startedAt: number } | null>(null);
 
   const serial = status?.selected ?? null;
   const device = status?.devices.find((item) => item.serial === serial) ?? null;
   const ready = Boolean(serial && device?.authorized);
-  const mirror = usePhoneMirror({
-    canvasRef,
-    serial: ready ? serial : null,
-    enabled: playing,
-  });
 
   // 悬浮窗可能在任意时刻被右键关掉，页面挂载时按 Rust 侧的真实状态对齐开关。
   useEffect(() => {
@@ -98,33 +81,6 @@ export function PhonePanel() {
       .then(setBoss)
       .catch(() => setBoss(false));
   }, []);
-
-  // 舞台尺寸：镜像按「等比缩放、不超出舞台」显示，坐标换算也依赖这个比例。
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    const observer = new ResizeObserver((entries) => {
-      const rect = entries[0]?.contentRect;
-      if (rect) setBox({ width: rect.width, height: rect.height });
-    });
-    observer.observe(stage);
-    return () => observer.disconnect();
-  }, [ready]);
-
-  const display =
-    mirror.size && box.width > 0 && box.height > 0
-      ? (() => {
-          const scale = Math.min(
-            box.width / mirror.size.width,
-            box.height / mirror.size.height,
-            1,
-          );
-          return {
-            width: Math.round(mirror.size.width * scale),
-            height: Math.round(mirror.size.height * scale),
-          };
-        })()
-      : null;
 
   const runAction = useCallback(
     async (action: () => Promise<unknown>) => {
@@ -141,62 +97,21 @@ export function PhonePanel() {
     [],
   );
 
-  /** 屏幕坐标 → 设备像素。必须以 canvas 当前的实际显示尺寸为准（窗口可缩放）。 */
-  const devicePoint = (event: React.PointerEvent<HTMLCanvasElement>): Point | null => {
-    const canvas = canvasRef.current;
-    if (!canvas || !mirror.size) return null;
-    const rect = canvas.getBoundingClientRect();
-    if (rect.width === 0 || rect.height === 0) return null;
-    const x = Math.round(((event.clientX - rect.left) / rect.width) * mirror.size.width);
-    const y = Math.round(((event.clientY - rect.top) / rect.height) * mirror.size.height);
-    return {
-      x: Math.min(Math.max(x, 0), mirror.size.width - 1),
-      y: Math.min(Math.max(y, 0), mirror.size.height - 1),
-    };
-  };
-
-  const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!serial) return;
-    const point = devicePoint(event);
-    if (!point) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    dragRef.current = { start: point, startedAt: performance.now() };
-    setTrail(null);
-  };
-
-  const handlePointerMove = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const point = devicePoint(event);
-    if (point) setTrail({ from: drag.start, to: point });
-  };
-
-  const handlePointerUp = (event: React.PointerEvent<HTMLCanvasElement>) => {
-    const drag = dragRef.current;
-    dragRef.current = null;
-    setTrail(null);
-    if (!drag || !serial) return;
-
-    const point = devicePoint(event);
-    if (!point) return;
-    const distance = Math.hypot(point.x - drag.start.x, point.y - drag.start.y);
-    const duration = Math.min(
-      800,
-      Math.max(60, Math.round(performance.now() - drag.startedAt)),
-    );
-
-    if (distance < TAP_THRESHOLD) {
-      void runAction(() => ipc.phoneTap(serial, point.x, point.y));
-    } else {
-      void runAction(() =>
-        ipc.phoneSwipe(serial, drag.start.x, drag.start.y, point.x, point.y, duration),
-      );
+  /**
+   * 板面拖动 → 手机同方向滑一次。
+   *
+   * 位移与时长原样交给后端换算（`phone_pad_swipe`）：后端读 `wm size`、以画面中心为
+   * 起点算终点，所以「快甩」是 fling、「慢拖」是缓慢拖动。
+   */
+  const handleDrag = async (gesture: PadGesture) => {
+    if (!serial) throw new Error("还没有连上手机，先在下面检测设备");
+    try {
+      await ipc.phonePadSwipe(serial, gesture.dx, gesture.dy, gesture.durationMs);
+    } catch (cause) {
+      // 板面自己会亮红圈，但「为什么失败」只有这句话说得清（掉线 / 尺寸读不到 / adb 不通）。
+      toast.error(String(cause));
+      throw cause;
     }
-  };
-
-  const handlePointerCancel = () => {
-    dragRef.current = null;
-    setTrail(null);
   };
 
   const downloadAdb = async () => {
@@ -231,8 +146,8 @@ export function PhonePanel() {
   };
 
   /**
-   * 老板模式：开一块置顶悬浮窗，上面只有一枚「同步」按键（点 = 锁屏，
-   * 鼠标在它上面滚轮 = 上下竖滑一次）。
+   * 老板模式：开一块置顶悬浮窗，上面是一枚「同步」按键（点 = 锁屏，
+   * 滚轮 = 上下竖滑），展开箭头打开后就是一块数位板。
    *
    * 开关状态以 Rust 侧窗口存亡为准（`open` / `close` 都返回最新状态），
    * 这样即使悬浮窗被右键关掉、或页面重挂载，按钮也不会和真实状态对不上。
@@ -261,16 +176,7 @@ export function PhonePanel() {
             <Badge variant={ready ? "secondary" : "outline"} className="max-w-[180px] truncate">
               {deviceLabel}
             </Badge>
-            {ready && mirror.size ? (
-              <Badge variant="outline">
-                {mirror.size.width}×{mirror.size.height}
-              </Badge>
-            ) : null}
-            {ready ? (
-              <Badge variant="outline" className="tabular-nums">
-                {playing ? `${mirror.fps || "—"} fps` : "已暂停"}
-              </Badge>
-            ) : null}
+            {ready ? <Badge variant="outline">数位板</Badge> : null}
           </div>
         }
         actions={
@@ -292,20 +198,10 @@ export function PhonePanel() {
               // 悬浮窗本身会在点击时现探设备并显示「未连接」，禁用只会变成点不动的按钮。
               disabled={busy !== null}
               aria-pressed={boss}
-              title="打开一块置顶小挂件（右键挂件可退出）"
+              title="打开一块置顶小挂件（点箭头展开数位板，右键挂件可退出）"
             >
               <Crown />
               老板模式
-            </Button>
-            <Button
-              size="icon-sm"
-              variant="ghost"
-              onClick={() => setPlaying((previous) => !previous)}
-              disabled={!ready}
-              aria-label={playing ? "暂停画面" : "继续画面"}
-              title={playing ? "暂停画面（省手机电）" : "继续画面"}
-            >
-              {playing ? <Pause /> : <Play />}
             </Button>
             <Button
               size="icon-sm"
@@ -356,7 +252,7 @@ export function PhonePanel() {
               还没有 adb
             </CardTitle>
             <CardDescription>
-              手机控制靠 adb 截屏与注入触摸。可以在这里下载一份 platform-tools（约 8 MB），
+              手机控制靠 adb 注入触摸与按键。可以在这里下载一份 platform-tools（约 8 MB），
               它只解压到应用数据目录，不会写系统 PATH；也可以指定你已经装好的 adb.exe。
             </CardDescription>
           </CardHeader>
@@ -413,67 +309,17 @@ export function PhonePanel() {
           </CardContent>
         </Card>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-2">
-          <div
-            ref={stageRef}
-            className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-xl border border-border/70 bg-[#0b0d12] p-2"
-          >
-            {/* 画布**始终挂载**：第一帧要能画进来才知道尺寸；在拿到尺寸前用 visibility 藏起来，
-                否则「等 size → 挂 canvas → 才能画第一帧」会多绕一帧。 */}
-            <div
-              className="relative"
-              style={{ width: display?.width ?? 0, height: display?.height ?? 0 }}
-            >
-              <canvas
-                ref={canvasRef}
-                width={mirror.size?.width ?? 0}
-                height={mirror.size?.height ?? 0}
-                className={cn(
-                  "block h-full w-full cursor-crosshair rounded-lg shadow-2xl",
-                  !display && "invisible",
-                )}
-                style={{ touchAction: "none" }}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
-              />
-              {trail && mirror.size && display ? (
-                // viewBox 用设备像素：SVG 跟着外层一起缩放，轨迹坐标不用再乘比例。
-                <svg
-                  className="pointer-events-none absolute inset-0"
-                  viewBox={`0 0 ${mirror.size.width} ${mirror.size.height}`}
-                >
-                  <line
-                    x1={trail.from.x}
-                    y1={trail.from.y}
-                    x2={trail.to.x}
-                    y2={trail.to.y}
-                    stroke="white"
-                    strokeOpacity={0.7}
-                    strokeWidth={Math.max(2, mirror.size.width / 140)}
-                    strokeLinecap="round"
-                  />
-                  <circle
-                    cx={trail.from.x}
-                    cy={trail.from.y}
-                    r={Math.max(4, mirror.size.width / 90)}
-                    fill="white"
-                    fillOpacity={0.55}
-                  />
-                </svg>
-              ) : null}
-            </div>
-            {!display ? (
-              <p className="pointer-events-none absolute text-sm text-white/60">
-                正在获取第一帧…
-              </p>
-            ) : null}
-          </div>
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          {/* 板面占满剩余高度：它越大，一次拖动换算出来的行程越细腻。 */}
+          <PhonePad
+            className="min-h-[200px] flex-1"
+            hint="在板面上拖动 = 手机朝同一方向滑一下（跟笔记本触控板一样：手指往上拖，页面就往下滚）"
+            onDrag={handleDrag}
+          />
 
           <p className="text-center text-[11px] text-muted-foreground">
-            画面上单击 = 点按，按住拖动 = 滑动；预览走截图轮询（约 1–3 帧/秒），点按本身是实时的
-            {mirror.size ? `（坐标按 ${mirror.size.width}×${mirror.size.height} 换算）` : ""}
+            这一页不再显示截图预览（预览只有 1–3 帧/秒，看着卡），手势改走数位板，点按本身是实时的；
+            点按具体位置请用下面的按键
           </p>
 
           <div className="flex flex-wrap items-center justify-center gap-1.5">
@@ -500,10 +346,6 @@ export function PhonePanel() {
             ))}
           </div>
 
-          {mirror.error ? (
-            <p className="text-center text-xs text-destructive">{mirror.error}</p>
-          ) : null}
-
           {status.devices.length > 1 ? (
             <div className="flex flex-wrap items-center justify-center gap-1.5">
               {status.devices.map((item) => (
@@ -524,7 +366,7 @@ export function PhonePanel() {
       <PhoneWirelessDialog
         open={wirelessOpen}
         onClose={() => setWirelessOpen(false)}
-        // 连上 / 断开都会改 `phone_serial`，重新探测一次让镜像跟着换链路。
+        // 连上 / 断开都会改 `phone_serial`，重新探测一次让页面对准新的链路。
         onChanged={() => void probe()}
       />
     </div>

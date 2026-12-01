@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, State, WebviewUrl,
+    WebviewWindowBuilder,
 };
 use tauri_plugin_opener::OpenerExt;
 
@@ -2147,6 +2148,19 @@ pub fn phone_swipe_vertical(
     phone::swipe_vertical(&app, &serial, direction)
 }
 
+/// 数位板手势：`dx` / `dy` 是归一化位移（拖动距离 ÷ 板面尺寸，范围 −1…1），
+/// 后端按屏幕尺寸换算成一次 `input swipe`（方向与手指一致）。
+#[tauri::command(async)]
+pub fn phone_pad_swipe(
+    app: AppHandle,
+    serial: String,
+    dx: f64,
+    dy: f64,
+    duration_ms: u32,
+) -> AppResult<()> {
+    phone::pad_swipe(&app, &serial, dx, dy, duration_ms)
+}
+
 /// 锁屏（先 `KEYCODE_SLEEP`，不生效才退到电源键），返回一句可展示的结果说明。
 #[tauri::command(async)]
 pub fn phone_lock(app: AppHandle, serial: String) -> AppResult<String> {
@@ -2227,10 +2241,16 @@ pub async fn phone_wireless_pair(
 /// 老板模式悬浮窗的 label（前端 `quick-panel.tsx` 按它分派到 `PhoneBossPanel`）。
 pub const PHONE_BOSS_LABEL: &str = "phone-boss";
 
-/// 悬浮窗口尺寸（逻辑像素）：比胶囊本身（200×56）大一圈，专门留出投影的余量——
-/// 窗口是透明的，投影一旦贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上。
+/// 悬浮窗宽度（逻辑像素）：胶囊 200 宽，四周各 `PHONE_BOSS_INSET` 的透明留白
+/// （投影贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上）。
 const PHONE_BOSS_WIDTH: f64 = 232.0;
-const PHONE_BOSS_HEIGHT: f64 = 88.0;
+/// 收起态高度 = 留白 16×2 + 展开箭头条 18 + 间距 6 + 胶囊 56。
+///
+/// **这三个数字必须与 `phone-boss.tsx` 的布局逐项对齐**：窗口是透明的、
+/// 内容又靠底对齐，差几像素就会把胶囊挤出窗口（被裁掉一半，还不报错）。
+const PHONE_BOSS_COLLAPSED_HEIGHT: f64 = 112.0;
+/// 展开态高度 = 收起态 + 间距 6 + 数位板 200。
+const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 318.0;
 /// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
 const PHONE_BOSS_INSET: f64 = 16.0;
 /// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。
@@ -2248,7 +2268,7 @@ fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
         // 拿不到显示器信息时按 1080p 右下角兜底（几乎不会发生）。
         return (
             1920.0 - PHONE_BOSS_WIDTH - PHONE_BOSS_MARGIN_RIGHT,
-            1080.0 - PHONE_BOSS_HEIGHT - PHONE_BOSS_MARGIN_BOTTOM,
+            1080.0 - PHONE_BOSS_COLLAPSED_HEIGHT - PHONE_BOSS_MARGIN_BOTTOM,
         );
     };
 
@@ -2260,8 +2280,48 @@ fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
     // 留白是给**胶囊**算的，窗口比胶囊大一圈（四周各 `PHONE_BOSS_INSET`），这里减掉。
     (
         origin_x + width - PHONE_BOSS_WIDTH - (PHONE_BOSS_MARGIN_RIGHT - PHONE_BOSS_INSET),
-        origin_y + height - PHONE_BOSS_HEIGHT - (PHONE_BOSS_MARGIN_BOTTOM - PHONE_BOSS_INSET),
+        origin_y + height
+            - PHONE_BOSS_COLLAPSED_HEIGHT
+            - (PHONE_BOSS_MARGIN_BOTTOM - PHONE_BOSS_INSET),
     )
+}
+
+/// 展开 / 收起数位板：挂件**底边与右边原地不动**，只往上长（或缩回去）。
+///
+/// 前端只负责画板子，窗口多大得由这里说了算：窗口是透明的，多余的那一圈
+/// 会一直压着桌面、吃掉鼠标点击，所以不能「先按最大尺寸建好、展开时再露出来」。
+fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
+    let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
+        return Err(AppError::Other("老板模式悬浮窗不在，无法展开".into()));
+    };
+    let scale = window
+        .scale_factor()
+        .map_err(|err| AppError::Other(format!("读不到挂件缩放比例：{err}")))?;
+    let position = window
+        .outer_position()
+        .map_err(|err| AppError::Other(format!("读不到挂件位置：{err}")))?;
+    let size = window
+        .outer_size()
+        .map_err(|err| AppError::Other(format!("读不到挂件尺寸：{err}")))?;
+
+    let current_height = size.height as f64 / scale;
+    let next_height = if expanded {
+        PHONE_BOSS_EXPANDED_HEIGHT
+    } else {
+        PHONE_BOSS_COLLAPSED_HEIGHT
+    };
+    let x = position.x as f64 / scale;
+    // 底边固定：窗口往上长多少，纵坐标就往上移多少。
+    let y = position.y as f64 / scale + (current_height - next_height);
+
+    window
+        .set_size(LogicalSize::new(PHONE_BOSS_WIDTH, next_height))
+        .map_err(|err| AppError::Other(format!("调整挂件尺寸失败：{err}")))?;
+    window
+        .set_position(LogicalPosition::new(x, y))
+        .map_err(|err| AppError::Other(format!("调整挂件位置失败：{err}")))?;
+    log::debug!("老板模式挂件高度 {} → {next_height}", current_height);
+    Ok(())
 }
 
 /// 按需创建老板模式悬浮窗：透明、置顶、无边框、不占任务栏、**不抢焦点**
@@ -2280,7 +2340,7 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     // 标题保持中性：这个窗口不在任务栏 / Alt+Tab 里，但 Win+Tab 之类仍可能露出标题。
     .title("Prism3 挂件")
     .position(x, y)
-    .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_HEIGHT)
+    .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_COLLAPSED_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -2301,7 +2361,7 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     log::debug!(
         "老板模式悬浮窗已创建：{}x{} @ ({x}, {y}) visible={:?}",
         PHONE_BOSS_WIDTH,
-        PHONE_BOSS_HEIGHT,
+        PHONE_BOSS_COLLAPSED_HEIGHT,
         window.is_visible()
     );
     Ok(())
@@ -2313,6 +2373,12 @@ pub fn phone_boss_state(app: AppHandle) -> bool {
     app.get_webview_window(PHONE_BOSS_LABEL)
         .map(|window| window.is_visible().unwrap_or(false))
         .unwrap_or(false)
+}
+
+/// 展开 / 收起挂件上的数位板（窗口跟着长高 / 缩回，底边与右边不动）。
+#[tauri::command(async)]
+pub fn phone_boss_set_expanded(app: AppHandle, expanded: bool) -> AppResult<()> {
+    set_phone_boss_expanded(&app, expanded)
 }
 
 /// 打开老板模式悬浮窗（不存在则现场创建），返回**真实的可见状态**。

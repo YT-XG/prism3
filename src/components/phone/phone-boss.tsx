@@ -3,13 +3,16 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
+  ChevronUp,
   CircleAlert,
   CircleCheck,
   GripVertical,
   RefreshCw,
 } from "lucide-react";
-import { debug as logDebug } from "@tauri-apps/plugin-log";
+import { debug as logDebug, error as logError } from "@tauri-apps/plugin-log";
 
+import { PhonePad, type PadGesture } from "@/components/phone/phone-pad";
 import { ipc, type SwipeDirection } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 
@@ -19,8 +22,8 @@ import { cn } from "@/lib/utils";
  */
 type Phase = "idle" | "busy" | "done" | "error" | "offline";
 
-/** 竖滑的瞬时反馈（成败只靠颜色与图标表达，不写结果说明）。 */
-type SwipeFeedback = { direction: SwipeDirection; state: "busy" | "done" | "error" };
+/** 手势的瞬时反馈（成败只靠颜色与图标表达，不写结果说明）。 */
+type GestureFeedback = { direction?: SwipeDirection; state: "busy" | "done" | "error" };
 
 /** 成功提示停留多久再回到「待按」（再久就挡住下一次点击的手感）。 */
 const FLASH_MS = 1600;
@@ -31,11 +34,19 @@ const FLASH_MS = 1600;
  */
 const WHEEL_STEP = 42;
 
-/** 两次滑动之间至少隔这么久（一次 `input swipe` 本身就要 200ms 上下，连发只会互相打断）。 */
+/** 两次滚轮竖滑之间至少隔这么久（一次 `input swipe` 本身就要 200ms 上下，连发只会互相打断）。 */
 const WHEEL_GAP_MS = 520;
 
+/**
+ * 现探到的设备序列号缓多久。
+ *
+ * 板面手势是一串连着一串的，每一下都 `adb devices` 一次就要给每次手势加 50ms 起步的延迟；
+ * 挂件又必须对「拔插线 / 换手机」有反应，所以缓存只保 30 秒，滑动失败立刻作废。
+ */
+const SERIAL_TTL_MS = 30_000;
+
 /** 现探一次 adb，返回「已授权的那台」的序列号；探不到返回 null。 */
-async function resolveSerial(): Promise<string | null> {
+async function probeSerial(): Promise<string | null> {
   try {
     const status = await ipc.phoneStatus();
     const device = status.devices.find(
@@ -50,35 +61,42 @@ async function resolveSerial(): Promise<string | null> {
 /**
  * 手机「老板模式」悬浮窗（window label = `phone-boss`，由 `quick-panel.html` 承载）。
  *
- * 挂件上只有**一个**按键：**同步**（锁屏），竖滑不再占按钮——
- * 鼠标在它上面**滚轮上下滚**就是滑一次屏幕（往下滚 = 从下往上滑，往上滚 = 从上往下滑）。
+ * 一枚按键 + 一块板：
+ * 1. **同步**（锁屏）：左键点一下就行；鼠标在它上面滚轮 = 竖滑一次。
+ * 2. 按键**上方**那条窄条是展开箭头：点开之后上面多出一块**数位板**（`PhonePad`），
+ *    在板面上拖动 = 手机上同方向滑一次（笔记本触控板的手感）。窗口由 Rust 侧
+ *    `phone_boss_set_expanded` 按高度展开，**底边与右边原地不动**。
+ *
  * 它的用途是「老板走过来」那一刻：镜像窗口可以最小化到托盘，这块挂件始终置顶
  * 浮在所有窗口上面。
  *
  * 三条刻意的设计：
  * 1. **窗口不抢焦点**（`focusable: false`，见 `commands.rs::build_phone_boss_window`），
  *    所以按下它不会把用户正在用的窗口顶到后面；按钮本身靠鼠标事件照常工作。
- * 2. 设备序列号**每次动作都现探一次**（`phone_status` 只读 adb devices，几十毫秒）：
+ * 2. 设备序列号**按需现探**（锁屏每次都探；连续手势在 30 秒内复用上一次的结果）：
  *    挂件是常驻的，中途拔插数据线、换手机都不该让它变成一个点不动的按钮。
  * 3. 退出老板模式不占一个按钮：**右键挂件**（或回手机页再点一次「老板模式」）。
  */
 export function PhoneBossPanel() {
   const [phase, setPhase] = useState<Phase>("idle");
-  const [swipe, setSwipe] = useState<SwipeFeedback | null>(null);
+  const [gesture, setGesture] = useState<GestureFeedback | null>(null);
+  const [expanded, setExpanded] = useState(false);
   const timerRef = useRef<number | undefined>(undefined);
-  const swipeTimerRef = useRef<number | undefined>(undefined);
+  const gestureTimerRef = useRef<number | undefined>(undefined);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
-  /** 同一时刻只跑一次竖滑（`input swipe` 是阻塞的，连发会互相覆盖）。 */
-  const swipeBusyRef = useRef(false);
+  /** 板面手势在飞时不接新的（两次 `input swipe` 叠在一起会互相打断）。 */
+  const padBusyRef = useRef(false);
   /** 滚轮累计的 `deltaY`：攒够 `WHEEL_STEP` 才算一次。 */
   const wheelAccumRef = useRef(0);
-  /** 上次触发竖滑的时刻，用于 `WHEEL_GAP_MS` 节流。 */
-  const lastSwipeAtRef = useRef(0);
+  /** 上次触发滚轮竖滑的时刻，用于 `WHEEL_GAP_MS` 节流。 */
+  const lastWheelAtRef = useRef(0);
+  /** 最近一次现探到的序列号（`SERIAL_TTL_MS` 内复用）。 */
+  const serialRef = useRef<{ serial: string; at: number } | null>(null);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
-      if (swipeTimerRef.current !== undefined) window.clearTimeout(swipeTimerRef.current);
+      if (gestureTimerRef.current !== undefined) window.clearTimeout(gestureTimerRef.current);
     };
   }, []);
 
@@ -92,8 +110,10 @@ export function PhoneBossPanel() {
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const serial = await resolveSerial();
-      if (!cancelled && !serial) setPhase("offline");
+      const serial = await probeSerial();
+      if (cancelled) return;
+      if (serial) serialRef.current = { serial, at: performance.now() };
+      else setPhase("offline");
     })();
     return () => {
       cancelled = true;
@@ -108,14 +128,26 @@ export function PhoneBossPanel() {
     }, FLASH_MS);
   };
 
+  /** 取一个可用序列号：缓存有效就直接用，否则现探一次。 */
+  const currentSerial = useCallback(async (): Promise<string | null> => {
+    const cached = serialRef.current;
+    if (cached && performance.now() - cached.at < SERIAL_TTL_MS) return cached.serial;
+    const serial = await probeSerial();
+    serialRef.current = serial ? { serial, at: performance.now() } : null;
+    return serial;
+  }, []);
+
   const lock = async () => {
     if (phase === "busy") return;
     setPhase("busy");
-    const serial = await resolveSerial();
+    // 锁屏是「按一下」的动作，每次都现探，保证拔插线之后仍然按得动。
+    const serial = await probeSerial();
     if (!serial) {
+      serialRef.current = null;
       setPhase("offline");
       return;
     }
+    serialRef.current = { serial, at: performance.now() };
     try {
       // 返回值（「已锁屏」这类说明）**刻意不展示**：挂件可能一直浮在桌面上，
       // 连 tooltip 里出现「已锁屏」都等于把用途写在脸上。成功/失败只用颜色与图标表达。
@@ -128,34 +160,62 @@ export function PhoneBossPanel() {
     }
   };
 
-  /** 竖滑一次：`up` = 从下往上，`down` = 从上往下（坐标由后端按屏幕尺寸算）。 */
-  const swipeOnce = useCallback(async (direction: SwipeDirection) => {
-    if (swipeBusyRef.current) return;
-    swipeBusyRef.current = true;
-    if (swipeTimerRef.current !== undefined) {
-      window.clearTimeout(swipeTimerRef.current);
-      swipeTimerRef.current = undefined;
+  const flashGesture = useCallback((next: GestureFeedback) => {
+    if (gestureTimerRef.current !== undefined) {
+      window.clearTimeout(gestureTimerRef.current);
+      gestureTimerRef.current = undefined;
     }
-    setSwipe({ direction, state: "busy" });
-    try {
-      const serial = await resolveSerial();
+    setGesture(next);
+    // 失败时多留一会儿：那多半是掉线，值得让人看见。
+    gestureTimerRef.current = window.setTimeout(
+      () => {
+        gestureTimerRef.current = undefined;
+        setGesture(null);
+      },
+      next.state === "error" ? FLASH_MS * 2 : FLASH_MS,
+    );
+  }, []);
+
+  /** 竖滑一次（滚轮用）：`up` = 从下往上，`down` = 从上往下。 */
+  const swipeVertical = useCallback(
+    async (direction: SwipeDirection) => {
+      flashGesture({ direction, state: "busy" });
+      const serial = await currentSerial();
       if (!serial) {
-        setSwipe(null);
+        setGesture(null);
         setPhase("offline");
         return;
       }
-      await ipc.phoneSwipeVertical(serial, direction);
-      setSwipe({ direction, state: "done" });
-    } catch {
-      setSwipe({ direction, state: "error" });
+      try {
+        await ipc.phoneSwipeVertical(serial, direction);
+        flashGesture({ direction, state: "done" });
+      } catch {
+        serialRef.current = null;
+        flashGesture({ direction, state: "error" });
+      }
+    },
+    [currentSerial, flashGesture],
+  );
+
+  /** 数位板手势（板面拖动用）：位移与时长原样交给后端换算。 */
+  const handlePadDrag = async (pad: PadGesture) => {
+    if (padBusyRef.current) throw new Error("上一手势还在执行");
+    padBusyRef.current = true;
+    try {
+      const serial = await currentSerial();
+      if (!serial) {
+        setPhase("offline");
+        throw new Error("未连接");
+      }
+      await ipc.phonePadSwipe(serial, pad.dx, pad.dy, pad.durationMs);
+    } catch (cause) {
+      // 滑动失败多半是掉线 / 换了设备：把缓存作废，下一次手势重新现探。
+      serialRef.current = null;
+      throw cause;
     } finally {
-      swipeBusyRef.current = false;
+      padBusyRef.current = false;
     }
-    swipeTimerRef.current = window.setTimeout(() => {
-      swipeTimerRef.current = undefined;
-      setSwipe(null);
-    }, FLASH_MS);
-  }, []);
+  };
 
   // 滚轮必须挂**原生非 passive 监听**：React 的 `onWheel` 注册在根节点上是 passive 的，
   // `preventDefault()` 无效（控制台还会丢一条 warning）。`deltaY` 一律累计，触控板上
@@ -171,13 +231,39 @@ export function PhoneBossPanel() {
       const direction: SwipeDirection = wheelAccumRef.current > 0 ? "up" : "down";
       wheelAccumRef.current = 0;
       const now = performance.now();
-      if (swipeBusyRef.current || now - lastSwipeAtRef.current < WHEEL_GAP_MS) return;
-      lastSwipeAtRef.current = now;
-      void swipeOnce(direction);
+      if (now - lastWheelAtRef.current < WHEEL_GAP_MS) return;
+      lastWheelAtRef.current = now;
+      void swipeVertical(direction);
     };
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
-  }, [swipeOnce]);
+  }, [swipeVertical]);
+
+  /**
+   * 展开 / 收起数位板。
+   *
+   * 顺序是刻意的：**展开时先让窗口长高、再画板子**（反过来板子会先被 112 高的窗口裁掉）；
+   * **收起时先抽掉板子、再把窗口缩回去**（反过来板子会溢出到窗口外一帧）。
+   */
+  const toggleExpanded = async () => {
+    if (expanded) {
+      setExpanded(false);
+      try {
+        await ipc.phoneBossSetExpanded(false);
+      } catch (cause) {
+        void logError(`收起数位板失败：${String(cause)}`);
+      }
+      return;
+    }
+    try {
+      await ipc.phoneBossSetExpanded(true);
+      setExpanded(true);
+    } catch (cause) {
+      // 窗口不在 / 读不到缩放比例只可能是「挂件已经被关掉」，静默记日志即可：
+      // 挂件上没有哪里适合弹一句话。
+      void logError(`展开数位板失败：${String(cause)}`);
+    }
+  };
 
   const label =
     phase === "busy"
@@ -190,15 +276,21 @@ export function PhoneBossPanel() {
             ? "未连接"
             : "同步";
 
-  // 竖滑的瞬时反馈优先占按钮（一瞬即逝，锁屏那套文案照旧保留在下面）。
+  // 滚轮的瞬时反馈优先占按钮（一瞬即逝，锁屏那套文案照旧保留在下面）。
   // 箭头只表示**滑动的方向**（`up` = 从下往上），不写「上滑 / 收起通知」这类说明。
-  const swipeState = swipe?.state ?? null;
-  const swipedIcon = swipe ? (swipe.direction === "up" ? ArrowUp : ArrowDown) : null;
-  const Icon = swipedIcon ?? (phase === "done" ? CircleCheck : phase === "error" ? CircleAlert : RefreshCw);
+  const gestureState = gesture?.state ?? null;
+  const gestureIcon =
+    gesture?.direction === "up"
+      ? ArrowUp
+      : gesture?.direction === "down"
+        ? ArrowDown
+        : null;
+  const Icon =
+    gestureIcon ?? (phase === "done" ? CircleCheck : phase === "error" ? CircleAlert : RefreshCw);
 
   // 文案刻意保持中性：这块挂件可能长时间浮在桌面上，不该让旁人一眼看出它在动手机。
-  // 连 tooltip 都只说「同步」「滚轮上下滑动」——成功/失败只靠按钮颜色与图标表达。
-  const tip = "同步设备状态 · 滚轮上下滑动 · 拖动可移动位置 · 右键关闭";
+  // 连 tooltip 都只说「同步」「滚轮或板面滑动」——成功/失败只靠按钮颜色与图标表达。
+  const tip = "同步设备状态 · 滚轮或板面滑动 · 拖动可移动位置 · 右键关闭";
 
   return (
     <div
@@ -209,10 +301,35 @@ export function PhoneBossPanel() {
         event.preventDefault();
         void ipc.closePhoneBoss().catch(() => {});
       }}
-      // 外层只是透明留白（窗口比胶囊大一圈，留着拖动与点击余量）。
-      className="flex h-full w-full items-center justify-center"
+      // 高度 = p-4(16×2) + 板面 200 + 6 + 箭头条 18 + 6 + 胶囊 56；收起态没有板面那一段。
+      // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_COLLAPSED/EXPANDED_HEIGHT 对齐。**
+      className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4"
     >
-      <div className="flex h-14 w-[200px] items-center gap-1 rounded-2xl bg-[#10141c]/95 p-1">
+      {expanded ? (
+        <PhonePad
+          variant="dark"
+          className="h-[200px] w-[200px] shrink-0"
+          onDrag={handlePadDrag}
+        />
+      ) : null}
+
+      {/* 展开 / 收起：按键上方那条窄条，也是整块挂件唯一「不碰手机」的控件。 */}
+      <button
+        type="button"
+        onClick={() => void toggleExpanded()}
+        aria-expanded={expanded}
+        aria-label={expanded ? "收起数位板" : "展开数位板"}
+        title={
+          expanded
+            ? "收起数位板 · 拖动可移动位置 · 右键关闭"
+            : "展开数位板 · 拖动可移动位置 · 右键关闭"
+        }
+        className="flex h-[18px] w-[88px] shrink-0 items-center justify-center rounded-full bg-[#10141c]/95 text-white/40 transition-colors select-none hover:text-white/75"
+      >
+        {expanded ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
+      </button>
+
+      <div className="flex h-14 w-[200px] shrink-0 items-center gap-1 rounded-2xl bg-[#10141c]/95 p-1">
         {/* 拖动把手：整窗唯一的「非按键」区域，窗口不给焦点，只能靠它换位置。 */}
         <div
           data-tauri-drag-region
@@ -231,14 +348,14 @@ export function PhoneBossPanel() {
           className={cn(
             "flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium text-white transition-[filter,background-color,transform] select-none",
             "active:scale-[0.985] active:brightness-95",
-            swipeState === "busy" && "animate-pulse bg-[var(--brand)]",
-            swipeState === "done" && "bg-emerald-600/90",
-            swipeState === "error" && "bg-red-600/90",
-            swipeState === null && phase === "idle" && "bg-[var(--brand)] hover:brightness-110",
-            swipeState === null && phase === "busy" && "animate-pulse bg-[var(--brand)]",
-            swipeState === null && phase === "done" && "bg-emerald-600/90",
-            swipeState === null && phase === "error" && "bg-red-600/90",
-            swipeState === null && phase === "offline" && "bg-white/10 text-white/60 hover:bg-white/15",
+            gestureState === "busy" && "animate-pulse bg-[var(--brand)]",
+            gestureState === "done" && "bg-emerald-600/90",
+            gestureState === "error" && "bg-red-600/90",
+            gestureState === null && phase === "idle" && "bg-[var(--brand)] hover:brightness-110",
+            gestureState === null && phase === "busy" && "animate-pulse bg-[var(--brand)]",
+            gestureState === null && phase === "done" && "bg-emerald-600/90",
+            gestureState === null && phase === "error" && "bg-red-600/90",
+            gestureState === null && phase === "offline" && "bg-white/10 text-white/60 hover:bg-white/15",
           )}
         >
           <Icon className="size-3.5" />

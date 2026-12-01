@@ -764,13 +764,19 @@ export const ipc = {
   phoneInstallAdb: () => invoke<PhoneStatus>("phone_install_adb"),
   /** 记住选中的设备（写 `phoneSerial`，下次打开手机页直接选中它）。 */
   phoneSelectDevice: (serial: string) => invoke<void>("phone_select_device", { serial }),
-  /** 截一张 PNG：拿到的是原始字节（`ArrayBuffer`），不是 base64。 */
+  /**
+   * 截一张 PNG：拿到的是原始字节（`ArrayBuffer`），不是 base64。
+   *
+   * **界面已经不再调用它**（手机页换成了数位板，见 `components/phone/phone-pad.tsx`）：
+   * 截图一轮 0.6–1.4 秒，当画面看只有 1–3 帧/秒。后端这条命令保留着，
+   * 想恢复「镜像 + 任意位置点按」时把它接回去即可（`phoneTap` / `phoneSwipe` 同理）。
+   */
   phoneScreencap: (serial: string) =>
     invoke<ArrayBuffer>("phone_screencap", { serial }),
-  /** 设备坐标上点一下。 */
+  /** 设备坐标上点一下（界面已不用，留给恢复镜像预览时用）。 */
   phoneTap: (serial: string, x: number, y: number) =>
     invoke<void>("phone_tap", { serial, x, y }),
-  /** 设备坐标上从 `(fromX, fromY)` 滑到 `(toX, toY)`。 */
+  /** 设备坐标上从 `(fromX, fromY)` 滑到 `(toX, toY)`（界面已不用，同上）。 */
   phoneSwipe: (
     serial: string,
     fromX: number,
@@ -792,6 +798,12 @@ export const ipc = {
   /** 在画面中央竖滑一次（老板挂件用；后端读 `wm size` 算坐标）。 */
   phoneSwipeVertical: (serial: string, direction: SwipeDirection) =>
     invoke<void>("phone_swipe_vertical", { serial, direction }),
+  /**
+   * 数位板手势：`dx` / `dy` 是归一化位移（拖动距离 ÷ 板面尺寸，−1…1），
+   * 后端按屏幕尺寸换算成一次 `input swipe`（方向与手指一致）。
+   */
+  phonePadSwipe: (serial: string, dx: number, dy: number, durationMs: number) =>
+    invoke<void>("phone_pad_swipe", { serial, dx, dy, durationMs }),
   /** 锁屏；返回可展示的结果说明（含「无法确认」的情况）。 */
   phoneLock: (serial: string) => invoke<string>("phone_lock", { serial }),
   /** 无线调试现状（只读，可轮询）。 */
@@ -815,6 +827,9 @@ export const ipc = {
   openPhoneBoss: () => invoke<boolean>("open_phone_boss_window"),
   /** 关闭（销毁）老板模式悬浮窗，返回 `false`。 */
   closePhoneBoss: () => invoke<boolean>("close_phone_boss_window"),
+  /** 展开 / 收起挂件上的数位板：窗口跟着长高 / 缩回，底边与右边不动。 */
+  phoneBossSetExpanded: (expanded: boolean) =>
+    invoke<void>("phone_boss_set_expanded", { expanded }),
   /** 读取定时关机状态（窗口挂载后兜底拉取；变化由 `shutdown:state` 事件广播）。 */
   getShutdownState: () => invoke<ShutdownState>("get_shutdown_state"),
   /** 设置倒计时关机：`minutes` 分钟后由 Windows 关闭计算机。 */
