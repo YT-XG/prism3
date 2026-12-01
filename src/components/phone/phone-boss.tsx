@@ -72,9 +72,9 @@ async function probeSerial(): Promise<string | null> {
  *
  * 一枚胶囊 + 一条箭头 + 一块板：
  * 1. **同步**（锁屏）：左键点一下就行；鼠标在它上面滚轮 = 竖滑一次。
- * 2. 胶囊**上方**那条窄条是箭头：点一下展开 / 收起，按住拖动则移动挂件——
- *    这是整块挂件**唯一**的拖动区（别再把 `data-tauri-drag-region` 挂回容器，
- *    箭头两侧的空白能拖着走时，按钮边上轻轻一蹭就变成拖窗）。
+ * 2. 胶囊**左侧的点阵手柄**与上方的**箭头条**都能按住拖动挂件——只有这两处，
+ *    箭头两侧的空白与胶囊右半边都不能拖（别再把 `data-tauri-drag-region` 挂回容器，
+ *    按钮边上轻轻一蹭就变成拖窗）；箭头点一下仍是展开 / 收起。
  * 3. 展开后上方多出一块**数位板**（`PhonePad`），在板面上拖动 = 手机上同方向滑一次
  *    （笔记本触控板的手感），鼠标悬停时板面上有一个跟手的小圆点。
  *
@@ -289,11 +289,11 @@ export function PhoneBossPanel() {
   };
 
   /**
-   * 挂件的拖动把手**只有箭头条**：早先整块容器都是 `data-tauri-drag-region`，
-   * 连箭头两侧的空白都能拖着走，想点按钮时很容易误拖。
+   * 挂件的拖动把手只有两处：胶囊左侧的点阵手柄（`data-tauri-drag-region`，按下即拖）
+   * 与本条箭头。早先整块容器都能拖，连箭头两侧的空白也算，想点按钮时一蹭就变成拖窗。
    *
-   * 这里不用 `data-tauri-drag-region`（它一按下就开始拖，会吃掉箭头那一下点击）：
-   * 自己记起点，真移动了才 `startDragging()`，没动就当作点击去展开 / 收起。
+   * 箭头不挂 `data-tauri-drag-region`（它一按下就开始拖，会吃掉「点一下展开」）：
+   * 这里自己记起点，真移动了才 `startDragging()`，没动就当作点击去展开 / 收起。
    */
   const onArrowPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;
@@ -375,8 +375,8 @@ export function PhoneBossPanel() {
         />
       </div>
 
-      {/* 展开 / 收起 + **整块挂件唯一的拖动把手**：箭头条。
-          点一下 = 展开 / 收起；按住拖 = 移动挂件（其余部分都不再能拖，见 `onArrowPointerDown`）。 */}
+      {/* 展开 / 收起 + 另一个拖动把手：箭头条。
+          点一下 = 展开 / 收起；按住拖 = 移动挂件（箭头两侧的空白与胶囊右半边都不能拖）。 */}
       <button
         type="button"
         onPointerDown={onArrowPointerDown}
@@ -398,8 +398,13 @@ export function PhoneBossPanel() {
       </button>
 
       <div className="flex h-10 w-[124px] shrink-0 items-center gap-1 rounded-lg bg-[#10141c] p-1">
-        {/* 把手图标只是「这里能拖」的暗示，本身不接拖动（拖动只在箭头条上）。 */}
-        <div className="flex h-full w-3 shrink-0 items-center justify-center text-white/35">
+        {/* 拖动手柄：点阵把手本身没有点击行为，直接把内置拖拽区挂在这里最稳
+            （`data-tauri-drag-region` 走的是窗口命中测试，按下即拖）。
+            胶囊里的「同步」按键与它相邻，按键上不带这个属性，点按钮不会变成拖窗。 */}
+        <div
+          data-tauri-drag-region
+          className="flex h-full w-4 shrink-0 cursor-grab items-center justify-center text-white/35 active:cursor-grabbing"
+        >
           <GripVertical className="size-3" />
         </div>
 
