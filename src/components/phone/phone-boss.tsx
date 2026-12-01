@@ -27,6 +27,9 @@ type GestureFeedback = { direction?: SwipeDirection; state: "busy" | "done" | "e
 /** 成功提示停留多久再回到「待按」（再久就挡住下一次点击的手感）。 */
 const FLASH_MS = 1600;
 
+/** 板子收起 / 展开的过渡时长，必须与下面的 `duration-200` 一致（收起后靠它才剪回 region）。 */
+const COLLAPSE_MS = 200;
+
 /**
  * 滚轮累计到多少像素才滑一次。
  * 触控板一格常只有几像素，来一点就滑会让屏幕「一抖一抖」，必须攒够再动。
@@ -91,11 +94,14 @@ export function PhoneBossPanel() {
   const lastWheelAtRef = useRef(0);
   /** 最近一次现探到的序列号（`SERIAL_TTL_MS` 内复用）。 */
   const serialRef = useRef<{ serial: string; at: number } | null>(null);
+  /** 收起后延迟剪回窗口可点区域的那个定时器。 */
+  const collapseTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => {
     return () => {
       if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
       if (gestureTimerRef.current !== undefined) window.clearTimeout(gestureTimerRef.current);
+      if (collapseTimerRef.current !== undefined) window.clearTimeout(collapseTimerRef.current);
     };
   }, []);
 
@@ -241,27 +247,31 @@ export function PhoneBossPanel() {
   /**
    * 展开 / 收起数位板。
    *
-   * 顺序是刻意的：**展开时先让窗口长高、再画板子**（反过来板子会先被 112 高的窗口裁掉）；
-   * **收起时先抽掉板子、再把窗口缩回去**（反过来板子会溢出到窗口外一帧）。
+   * 窗口**尺寸自始至终不变**（一次建到展开态大小，收起时用窗口 region 把上面那块
+   * 透明区剪掉，鼠标从那片空白照常穿透到桌面）。所以这里只剩两件事要对齐：
+   * **展开先放开可点区域、再让 CSS 把板子推出来**（反过来前几十毫秒的板子会被 region 剪掉）；
+   * **收起先让 CSS 把板子抽掉、动画跑完再剪回 region**（反过来板子会当场被剪掉一截）。
    */
-  const toggleExpanded = async () => {
+  const toggleExpanded = () => {
     if (expanded) {
       setExpanded(false);
-      try {
-        await ipc.phoneBossSetExpanded(false);
-      } catch (cause) {
-        void logError(`收起数位板失败：${String(cause)}`);
-      }
+      if (collapseTimerRef.current !== undefined) window.clearTimeout(collapseTimerRef.current);
+      collapseTimerRef.current = window.setTimeout(() => {
+        collapseTimerRef.current = undefined;
+        void ipc.phoneBossSetExpanded(false).catch((cause) => {
+          void logError(`收起数位板失败：${String(cause)}`);
+        });
+      }, COLLAPSE_MS);
       return;
     }
-    try {
-      await ipc.phoneBossSetExpanded(true);
-      setExpanded(true);
-    } catch (cause) {
-      // 窗口不在 / 读不到缩放比例只可能是「挂件已经被关掉」，静默记日志即可：
-      // 挂件上没有哪里适合弹一句话。
-      void logError(`展开数位板失败：${String(cause)}`);
-    }
+    void ipc
+      .phoneBossSetExpanded(true)
+      .then(() => setExpanded(true))
+      .catch((cause) => {
+        // 窗口不在只可能是「挂件已经被关掉」，静默记日志即可：
+        // 挂件上没有哪里适合弹一句话。
+        void logError(`展开数位板失败：${String(cause)}`);
+      });
   };
 
   const label =
@@ -300,17 +310,27 @@ export function PhoneBossPanel() {
         event.preventDefault();
         void ipc.closePhoneBoss().catch(() => {});
       }}
-      // 高度 = p-4(16×2) + 板面 160 + 6 + 箭头条 16 + 6 + 胶囊 44；收起态没有板面那一段（32 + 44 = 76）。
-      // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_COLLAPSED/EXPANDED_HEIGHT 对齐。**
+      // 窗口恒为 192×264（内容靠底对齐），**尺寸从不改**：
+      //   展开态内容 = p-4(16×2) + 板面 160 + 6 + 箭头条 16 + 6 + 胶囊 44 = 264；
+      //   收起态板面高度归零，只剩 32 + 6 + 16 + 6 + 44 = 104（`PHONE_BOSS_LIVE_HEIGHT`）。
+      // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_HEIGHT / PHONE_BOSS_LIVE_HEIGHT 对齐。**
       className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4"
     >
-      {expanded ? (
+      {/* 数位板**常驻挂载**：收起时高度归零（被 overflow 剪掉，不卸载），
+          展开靠 CSS 把高度 0 → 160 推开——挂件整体从底部往上长，胶囊原地不动。
+          这就是「窗口不缩放、动效全交给前端」的那条路：没有 resize 就没有闪动。 */}
+      <div
+        className={cn(
+          "w-[160px] shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out",
+          expanded ? "h-[160px] opacity-100" : "h-0 opacity-0",
+        )}
+      >
         <PhonePad
           variant="dark"
-          className="pad-enter h-[160px] w-[160px] shrink-0"
+          className={cn("h-[160px] w-[160px]", !expanded && "pointer-events-none")}
           onDrag={handlePadDrag}
         />
-      ) : null}
+      </div>
 
       {/* 展开 / 收起：按键上方那条窄条，也是整块挂件唯一「不碰手机」的控件。 */}
       <button

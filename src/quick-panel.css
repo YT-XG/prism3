@@ -261,33 +261,3 @@ body,
     animation: none;
   }
 }
-
-
-/*
- * ── 老板挂件：数位板入场 ─────────────────────────────────────────────────
- *
- * 窗口是**一次 `SetWindowPos` 瞬间长高**的（分开调尺寸与位置会让胶囊先掉下去
- * 再弹回来，看着就是「按钮闪一下」），所以「长出来」这层动感只能交给内容：
- * 板子从胶囊上方轻推上来，边淡入边坐实。
- * 只动 opacity / transform，不碰布局，不影响板面自身的拖动手感。
- */
-@keyframes pad-enter {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-.pad-enter {
-  animation: pad-enter 220ms cubic-bezier(0.22, 0.8, 0.24, 1) backwards;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pad-enter {
-    animation: none;
-  }
-}

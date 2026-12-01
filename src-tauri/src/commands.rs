@@ -2244,13 +2244,18 @@ pub const PHONE_BOSS_LABEL: &str = "phone-boss";
 /// 悬浮窗宽度（逻辑像素）：胶囊 160 宽，四周各 `PHONE_BOSS_INSET` 的透明留白
 /// （投影贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上）。
 const PHONE_BOSS_WIDTH: f64 = 192.0;
-/// 收起态高度 = 留白 16×2 + 胶囊 44。
+/// 窗口高度**恒为展开态**：内容靠底对齐，窗口本身从不改尺寸。
 ///
-/// **这三个数字必须与 `phone-boss.tsx` 的布局逐项对齐**：窗口是透明的、
-/// 内容又靠底对齐，差几像素就会把胶囊挤出窗口（被裁掉一半，还不报错）。
-const PHONE_BOSS_COLLAPSED_HEIGHT: f64 = 76.0;
-/// 展开态高度 = 留白 16×2 + 数位板 160 + 间距 6 + 箭头条 16 + 间距 6 + 胶囊 44。
-const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 264.0;
+/// 早先按状态改窗口高度，两次 Win32 调用之间会有一帧「新尺寸 + 旧位置」，贴底的
+/// 胶囊先往下掉、再被挪回来——用户看到的就是「展开时按钮闪一下」。现在一次建到最大，
+/// 长短短全交给前端 CSS 过渡，这一整类时序问题就没有了。
+const PHONE_BOSS_HEIGHT: f64 = 264.0;
+/// 收起态「可点」的那一条（从窗口底边往上量）：留白 16 + 胶囊 44 + 间距 6 + 箭头 16
+/// + 间距 6 + 留白 16 = 104。
+///
+/// 上面剩下的 160px 是给展开态预留的透明区，收起时用 `SetWindowRgn` 从窗口里剪掉：
+/// 不剪就是一块 192×160 的死区，压在桌面 / 别的窗口上、把鼠标点击全吃掉。
+const PHONE_BOSS_LIVE_HEIGHT: f64 = 104.0;
 /// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
 const PHONE_BOSS_INSET: f64 = 16.0;
 /// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。
@@ -2268,7 +2273,7 @@ fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
         // 拿不到显示器信息时按 1080p 右下角兜底（几乎不会发生）。
         return (
             1920.0 - PHONE_BOSS_WIDTH - PHONE_BOSS_MARGIN_RIGHT,
-            1080.0 - PHONE_BOSS_COLLAPSED_HEIGHT - PHONE_BOSS_MARGIN_BOTTOM,
+            1080.0 - PHONE_BOSS_HEIGHT - PHONE_BOSS_MARGIN_BOTTOM,
         );
     };
 
@@ -2278,49 +2283,69 @@ fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
     let width = monitor.size().width as f64 / scale;
     let height = monitor.size().height as f64 / scale;
     // 留白是给**胶囊**算的，窗口比胶囊大一圈（四周各 `PHONE_BOSS_INSET`），这里减掉。
+    // 窗口高度恒为 `PHONE_BOSS_HEIGHT`，所以纵坐标按整窗算：底边照样落在
+    // 「任务栏上方 `PHONE_BOSS_MARGIN_BOTTOM`」那条线上。
     (
         origin_x + width - PHONE_BOSS_WIDTH - (PHONE_BOSS_MARGIN_RIGHT - PHONE_BOSS_INSET),
-        origin_y + height
-            - PHONE_BOSS_COLLAPSED_HEIGHT
-            - (PHONE_BOSS_MARGIN_BOTTOM - PHONE_BOSS_INSET),
+        origin_y + height - PHONE_BOSS_HEIGHT - (PHONE_BOSS_MARGIN_BOTTOM - PHONE_BOSS_INSET),
     )
 }
 
-/// 展开 / 收起数位板：挂件**底边与右边原地不动**，只往上长（或缩回去）。
+/// 把挂件的**可点区域**（窗口 region）对齐到当前状态：收起时只留底边那一条。
 ///
-/// 前端只负责画板子，窗口多大得由这里说了算：窗口是透明的，多余的那一圈
-/// 会一直压着桌面、吃掉鼠标点击，所以不能「先按最大尺寸建好、展开时再露出来」。
+/// 为什么是 `SetWindowRgn` 而不是 `ignore_cursor_events`：后者是整窗开关，一打开连
+/// 按钮都点不到；region 既剪渲染也剪命中测试，剪掉的那片透明区直接穿透到桌面。
+/// （顶层的 `WM_NCHITTEST` 返回 `HTTRANSPARENT` 那套在这里没用——窗口里铺着 WebView2
+/// 子窗口，命中测试先落在子窗口上，它一律回 `HTCLIENT`，父窗口根本没被问到。）
+#[cfg(windows)]
+fn apply_boss_hit_region(window: &tauri::WebviewWindow, expanded: bool) -> AppResult<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
+
+    let scale = window.scale_factor()?;
+    let width = (PHONE_BOSS_WIDTH * scale).round() as i32;
+    let height = (PHONE_BOSS_HEIGHT * scale).round() as i32;
+    let live = if expanded {
+        height
+    } else {
+        (PHONE_BOSS_LIVE_HEIGHT * scale).round() as i32
+    };
+
+    // region 的坐标是窗口坐标（无边框窗口里与客户区一致），从底边往上量。
+    let region = unsafe { CreateRectRgn(0, height - live, width, height) };
+    if region.is_invalid() {
+        return Err(AppError::Other("创建挂件可点区域失败".into()));
+    }
+    // SAFETY: hwnd 属于本进程持有的窗口；SetWindowRgn 之后 region 归系统所有，不能再删。
+    let outcome = unsafe { SetWindowRgn(HWND(window.hwnd()?.0), Some(region), true) };
+    if outcome == 0 {
+        unsafe {
+            let _ = DeleteObject(region.into());
+        }
+        return Err(AppError::Other("设置挂件可点区域失败".into()));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_boss_hit_region(_window: &tauri::WebviewWindow, _expanded: bool) -> AppResult<()> {
+    Ok(())
+}
+
+/// 展开 / 收起数位板：**窗口尺寸不动**，只把可点区域从「底边一条」放开到整窗
+/// （或反过来剪回去）。真正的长短短动效由前端 CSS 过渡负责。
 fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
     let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
         return Err(AppError::Other("老板模式悬浮窗不在，无法展开".into()));
     };
-    let scale = window
-        .scale_factor()
-        .map_err(|err| AppError::Other(format!("读不到挂件缩放比例：{err}")))?;
-    let position = window
-        .outer_position()
-        .map_err(|err| AppError::Other(format!("读不到挂件位置：{err}")))?;
-    let size = window
-        .outer_size()
-        .map_err(|err| AppError::Other(format!("读不到挂件尺寸：{err}")))?;
-
-    let current_height = size.height as f64 / scale;
-    let next_height = if expanded {
-        PHONE_BOSS_EXPANDED_HEIGHT
-    } else {
-        PHONE_BOSS_COLLAPSED_HEIGHT
-    };
-    let x = position.x as f64 / scale;
-    // 底边固定：窗口往上长多少，纵坐标就往上移多少。
-    let y = position.y as f64 / scale + (current_height - next_height);
-
-    // **必须一次 `SetWindowPos` 同时改位置与尺寸**（`apply_window_bounds`）。分开调
-    // `set_size` + `set_position` 会有一帧「新尺寸 + 旧位置」：窗口先往下长开、胶囊
-    // 跟着掉下去，再被挪回去——用户看到的就是「展开时按钮闪一下」。
-    apply_window_bounds(&window, x, y, PHONE_BOSS_WIDTH, next_height)?;
-    log::debug!("老板模式挂件高度 {} → {next_height}", current_height);
+    apply_boss_hit_region(&window, expanded)?;
+    log::debug!(
+        "老板模式挂件可点区域：{}（整窗 {PHONE_BOSS_WIDTH}×{PHONE_BOSS_HEIGHT}）",
+        if expanded { "整窗" } else { "仅底边一条" }
+    );
     Ok(())
 }
+
 
 /// 按需创建老板模式悬浮窗：透明、置顶、无边框、不占任务栏、**不抢焦点**
 /// （它是一块常年浮在别的窗口上面的小挂件，点按钮时也不该把用户正在用的窗口顶下去）。
@@ -2338,7 +2363,7 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     // 标题保持中性：这个窗口不在任务栏 / Alt+Tab 里，但 Win+Tab 之类仍可能露出标题。
     .title("Prism3 挂件")
     .position(x, y)
-    .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_COLLAPSED_HEIGHT)
+    .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_HEIGHT)
     .resizable(false)
     .decorations(false)
     .transparent(true)
@@ -2359,9 +2384,14 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     log::debug!(
         "老板模式悬浮窗已创建：{}x{} @ ({x}, {y}) visible={:?}",
         PHONE_BOSS_WIDTH,
-        PHONE_BOSS_COLLAPSED_HEIGHT,
+        PHONE_BOSS_HEIGHT,
         window.is_visible()
     );
+    // 建出来就是收起态：**先剪掉上面那块透明区**，否则它立刻变成一块压在桌面上的死区。
+    // 这一步失败不影响挂件本身能用，只记日志。
+    if let Err(cause) = apply_boss_hit_region(&window, false) {
+        log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+    }
     Ok(())
 }
 
@@ -2373,7 +2403,7 @@ pub fn phone_boss_state(app: AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-/// 展开 / 收起挂件上的数位板（窗口跟着长高 / 缩回，底边与右边不动）。
+/// 展开 / 收起挂件上的数位板（窗口尺寸不变，只放开 / 剪回可点区域）。
 #[tauri::command(async)]
 pub fn phone_boss_set_expanded(app: AppHandle, expanded: bool) -> AppResult<()> {
     set_phone_boss_expanded(&app, expanded)
