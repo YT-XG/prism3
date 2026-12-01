@@ -36,9 +36,10 @@ import type { UpdateState } from "@/lib/ipc";
 /**
  * 设置页「软件更新」卡片。
  *
- * 链路：Gitee 跳板（latest.json）→ 第三方服务器（安装包 + 清单）→ SHA-256 → NSIS
- * `/S /UPDATE /R` 静默安装并自动重启。所有状态都来自 Rust 的 `update:state` 广播，
- * 这里只负责展示与发起动作。
+ * 链路：Gitee 跳板（latest.json）→ 第三方服务器（安装包 + 清单）→ SHA-256 → 登记为
+ * 「待安装」；**下次启动时自动**静默安装（`/S /UPDATE /R`）并拉起新版，也可以在
+ * 这里「立即重启并安装」。所有状态都来自 Rust 的 `update:state` 广播，这里只负责
+ * 展示与发起动作。
  */
 export function UpdateCard() {
   const { state, check, reinstall, pause, resume, cancel, install, openInstaller, openDownloadUrl } =
@@ -79,8 +80,8 @@ export function UpdateCard() {
         <CardHeader>
           <CardTitle>软件更新</CardTitle>
           <CardDescription>
-            从 Gitee 跳板读取更新清单，安装包由第三方服务器提供；下载后经 SHA-256 校验，
-            静默覆盖安装并自动重启。
+            启动时自动检查并下载新版本，校验通过后下次启动时自动安装；安装包由第三方服务器
+            提供，经 SHA-256 校验后静默覆盖安装。
           </CardDescription>
         </CardHeader>
 
@@ -90,7 +91,7 @@ export function UpdateCard() {
             {state.status === "downloaded" && (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
                 <ShieldCheck className="size-3.5" />
-                已校验，可安装
+                已校验，待安装
               </span>
             )}
           </div>
@@ -281,7 +282,7 @@ function statusText(state: UpdateState): string {
     case "paused":
       return `下载已暂停${state.progress == null ? "" : `（${state.progress}%）`}`;
     case "downloaded":
-      return `v${state.version ?? ""} 已下载并通过 SHA-256 校验，重启后生效`;
+      return `v${state.version ?? ""} 已下载并通过 SHA-256 校验，下次启动时自动安装`;
     case "error":
       return "更新失败";
     default:

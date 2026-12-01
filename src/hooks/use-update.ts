@@ -75,9 +75,10 @@ export function useUpdate() {
 /**
  * 全局更新提示（只在 App 里挂一次）。
  *
- * 启动 3s 后的静默检查发生在设置页可能还没打开的时候，所以「发现新版本 / 更新就绪」
- * 必须在全局层提示；**错误不弹全局 toast**（离线启动不该打扰用户），错误详情在设置页
- * 卡片里就地显示。挂载时只记录当前状态，不为已经发生的状态补弹提示。
+ * 启动 3s 后的静默检查会**自动下载**；下载完成即登记为「下次启动时自动安装」，
+ * 设置页里仍保留「立即重启并安装」。所以「发现新版本 / 更新就绪」必须在全局层提示；
+ * **错误不弹全局 toast**（离线启动不该打扰用户），错误详情在设置页卡片里就地显示。
+ * 挂载时只记录当前状态，不为已经发生的状态补弹提示。
  */
 export function useUpdateNotifications() {
   const setActiveView = useAppStore((state) => state.setActiveView);
@@ -95,10 +96,10 @@ export function useUpdateNotifications() {
       if (next.status === "available" && next.version) {
         toast.info(`发现新版本 v${next.version}，正在后台下载…`, { duration: 5000 });
       } else if (next.status === "downloaded" && next.version) {
-        toast.success(`更新已就绪：v${next.version}`, {
+        toast.success(`更新已就绪：v${next.version}，下次启动时自动安装`, {
           duration: 8000,
           action: {
-            label: "去安装",
+            label: "去设置",
             onClick: () => setActiveView("settings"),
           },
         });

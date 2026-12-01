@@ -10,8 +10,13 @@
 //! Gitee raw latest.json
 //!   └─ redirect（≤3 层）→ 第三方 latest.json
 //!        └─ binaries[platform=win] → 下载 → SHA-256 → 保存到 cache
-//!             └─ 用户点「安装」→ installer.exe /S /UPDATE /R → app.exit(0)
+//!             ├─ 写 update-staging/pending.json（「下次启动时安装」）
+//!             └─ 用户点「立即安装」→ installer.exe /S /UPDATE /R → app.exit(0)
 //!                  └─ NSIS 静默覆盖安装 → /R 自动拉起新版
+//!
+//! 下次启动时 `apply_pending_on_startup` 先读 `pending.json`：版本比当前新且
+//! SHA-256 仍匹配，就静默启动安装器并退出（安装器 `/R` 拉起新版）；记录缺失 /
+//! 文件丢失 / 校验失败 / 版本已追上都删掉记录，照常启动。
 //! ```
 //!
 //! ## 清单契约（与 prism2 兼容，未知字段忽略）
@@ -93,6 +98,9 @@ const MAX_INSTALLER_BYTES: u64 = 256 * 1024 * 1024;
 const REDIRECT_LIMIT: usize = 3;
 /// 下载进度的广播节流：每 100ms 最多一次。
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
+/// 「待安装」记录的落盘文件名（位于 `update-staging/` 根，**不在版本目录里**，
+/// 避免被 `prune_staging` 当成旧版本目录清掉）。
+const PENDING_FILE: &str = "pending.json";
 
 const DEV_MESSAGE: &str =
     "开发模式不检查更新；设置 PRISM3_UPDATE_ANCHOR 指向本地 latest.json 可联调检查与下载";
@@ -166,6 +174,18 @@ struct UpdateManifest {
     /// 指向下一份清单的完整 URL；非空且非自指时跟随（深度 ≤ `REDIRECT_LIMIT`）。
     redirect: Option<String>,
     binaries: Vec<UpdateBinary>,
+}
+
+/// 已下载并校验通过、等待「下次启动时安装」的记录。
+///
+/// 落盘在 `update-staging/pending.json`：下载完成时写，安装器启动时删。启动阶段
+/// 只凭这份记录就能安装，不需要再联网拉清单——更新源不可达时也能装完上次下好的包。
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct PendingInstall {
+    version: String,
+    sha256: String,
+    installer: String,
 }
 
 /// 本次检查/下载的取消与暂停开关。暂停与取消是两回事：
@@ -512,6 +532,9 @@ pub fn install(app: &AppHandle) -> AppResult<()> {
     }
 
     spawn_installer(&installer)?;
+    // 手动安装与启动时自动安装共用同一条安装链路：记录一并清掉，
+    // 避免新版拉起后又被旧记录触发一次。
+    clear_pending(app);
     log::info!("更新安装器已启动，应用即将退出：{}", installer.display());
     app.exit(0);
     Ok(())
@@ -676,6 +699,8 @@ fn run_check(app: AppHandle, generation: u64, force: bool) {
                 }) {
                     broadcast(&app, &snapshot);
                 }
+                // 同包已在暂存目录里：直接登记「下次启动时安装」。
+                write_pending(&app, &version, &binary.sha256, &final_path);
                 prune_staging(&app, &sanitize_version_for_path(&version));
                 return;
             }
@@ -942,6 +967,8 @@ fn finish_download(
             }) {
                 broadcast(app, &snapshot);
             }
+            // 下载 + 校验完成：登记待安装，下次启动时由 `apply_pending_on_startup` 安装。
+            write_pending(app, version, &binary.sha256, final_path);
             prune_staging(app, &sanitize_version_for_path(version));
             log::info!("更新已下载并通过 SHA-256 校验：{version}");
         }
@@ -977,6 +1004,152 @@ fn broadcast(app: &AppHandle, snapshot: &UpdateSnapshot) {
     if let Err(err) = app.emit(UPDATE_EVENT, snapshot) {
         log::warn!("广播更新状态失败：{err}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// 待安装记录（下次启动时安装）
+// ---------------------------------------------------------------------------
+
+/// 启动时应用上次已下载的更新：记录有效就静默启动安装器并退出。
+///
+/// 返回 `true` 表示安装器已启动、应用即将退出，调用方不要再继续初始化 UI。
+/// 开发模式一律跳过（不覆盖已安装版本）；记录过期 / 安装包丢失 / 校验失败都只清记录，
+/// 不影响本次正常启动。
+pub fn apply_pending_on_startup(app: &AppHandle) -> bool {
+    if !install_allowed() {
+        return false;
+    }
+    let Some(pending) = read_pending(app) else {
+        return false;
+    };
+
+    let current_version = app.package_info().version.to_string();
+    if !is_newer(&pending.version, &current_version) {
+        log::info!(
+            "待安装更新 v{} 不新于当前版本 {current_version}，删除记录",
+            pending.version
+        );
+        clear_pending(app);
+        return false;
+    }
+
+    let installer = PathBuf::from(&pending.installer);
+    if !installer.is_file() {
+        log::warn!(
+            "待安装更新 v{} 的安装包不存在，删除记录：{}",
+            pending.version,
+            pending.installer
+        );
+        clear_pending(app);
+        return false;
+    }
+
+    let hash_ok = sha256_file(&installer)
+        .map(|actual| actual.eq_ignore_ascii_case(pending.sha256.trim()))
+        .unwrap_or(false);
+    if !hash_ok {
+        log::warn!(
+            "待安装更新 v{} 的安装包校验失败，已删除安装包",
+            pending.version
+        );
+        let _ = fs::remove_file(&installer);
+        clear_pending(app);
+        return false;
+    }
+
+    match spawn_installer(&installer) {
+        Ok(()) => {
+            clear_pending(app);
+            log::info!(
+                "启动时发现已下载更新 v{}，已启动安装器并退出",
+                pending.version
+            );
+            app.exit(0);
+            true
+        }
+        Err(err) => {
+            log::warn!("启动时安装更新 v{} 失败：{err}", pending.version);
+            false
+        }
+    }
+}
+
+/// `update-staging` 根目录（版本目录与待安装记录都在它下面）。
+fn staging_root(app: &AppHandle) -> Option<PathBuf> {
+    app.path()
+        .app_cache_dir()
+        .ok()
+        .map(|dir| dir.join("update-staging"))
+}
+
+/// 下载完成且校验通过后登记「下次启动时安装」。
+///
+/// 开发模式下不写：dev 联调下载的包不该在之后启动发布版时被静默安装。
+fn write_pending(app: &AppHandle, version: &str, sha256: &str, installer: &Path) {
+    if !install_allowed() {
+        log::debug!("开发模式不登记待安装更新");
+        return;
+    }
+    let Some(root) = staging_root(app) else {
+        log::warn!("写入待安装更新记录失败：无法定位应用缓存目录");
+        return;
+    };
+    if let Err(err) = fs::create_dir_all(&root) {
+        log::warn!("创建更新暂存目录失败：{err}");
+        return;
+    }
+
+    let pending = PendingInstall {
+        version: version.to_string(),
+        sha256: sha256.trim().to_string(),
+        installer: installer.display().to_string(),
+    };
+    let Ok(json) = serde_json::to_vec_pretty(&pending) else {
+        log::warn!("序列化待安装更新记录失败");
+        return;
+    };
+
+    let path = root.join(PENDING_FILE);
+    let temp = root.join(format!("{PENDING_FILE}.tmp"));
+    // Windows 的 rename 不能覆盖已存在的文件：先删旧记录再改名。
+    let outcome = fs::write(&temp, json).and_then(|_| {
+        let _ = fs::remove_file(&path);
+        fs::rename(&temp, &path)
+    });
+    if let Err(err) = outcome {
+        log::warn!("写入待安装更新记录失败：{err}");
+        let _ = fs::remove_file(&temp);
+        return;
+    }
+    log::info!("更新 v{version} 已登记，下次启动时自动安装");
+}
+
+fn read_pending(app: &AppHandle) -> Option<PendingInstall> {
+    let path = staging_root(app)?.join(PENDING_FILE);
+    let bytes = fs::read(path).ok()?;
+    parse_pending_bytes(&bytes)
+}
+
+fn parse_pending_bytes(bytes: &[u8]) -> Option<PendingInstall> {
+    let mut body: &[u8] = bytes;
+    if let Some(stripped) = body.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        body = stripped;
+    }
+    let pending: PendingInstall = serde_json::from_slice(body).ok()?;
+    if pending.version.trim().is_empty()
+        || pending.sha256.trim().is_empty()
+        || pending.installer.trim().is_empty()
+    {
+        return None;
+    }
+    Some(pending)
+}
+
+fn clear_pending(app: &AppHandle) {
+    let Some(root) = staging_root(app) else {
+        return;
+    };
+    let _ = fs::remove_file(root.join(PENDING_FILE));
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,6 +1671,24 @@ mod tests {
         let err =
             read_limited(Cursor::new([0u8; 32]), &mut buffer, 16).expect_err("超过上限必须报错");
         assert!(err.contains("大小上限"));
+    }
+
+    #[test]
+    fn pending_record_roundtrips_and_rejects_incomplete() {
+        let pending = PendingInstall {
+            version: "0.5.0".into(),
+            sha256: "ab".repeat(32),
+            installer: r"D:\cache\update-staging\0.5.0\Prism3_0.5.0_x64-setup.exe".into(),
+        };
+        let json = serde_json::to_vec(&pending).expect("记录应当可序列化");
+        let parsed = parse_pending_bytes(&json).expect("记录应当可解析");
+        assert_eq!(parsed.version, "0.5.0");
+        assert_eq!(parsed.sha256, pending.sha256);
+        assert_eq!(parsed.installer, pending.installer);
+
+        // 缺字段 / 空字段 / 非法 JSON 一律视为没有待安装记录。
+        assert!(parse_pending_bytes(br#"{"version":"0.5.0"}"#).is_none());
+        assert!(parse_pending_bytes(b"not json").is_none());
     }
 
     #[test]

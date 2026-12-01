@@ -176,6 +176,17 @@ pub fn run() {
             // 项目命令的运行记录：内存态，不落盘（见 projects.rs）。
             app.manage(projects::ProjectRuns::new());
 
+            // 自动更新：先看上次会话是否已下载好新版。若有且校验通过，直接静默安装并退出
+            // （安装器 `/R` 会拉起新版）；没有待安装更新时才继续启动后台服务。
+            // 放在各状态 `manage` 之后：`app.exit(0)` 会触发 `RunEvent::Exit`
+            // （`projects::stop_all` 需要已托管的 `ProjectRuns`）。
+            // 开发模式默认不检查、也不执行安装；联调时设 PRISM3_UPDATE_ANCHOR（见 updater.rs）。
+            updater::init(&handle);
+            if updater::apply_pending_on_startup(&handle) {
+                log::info!("启动时应用待安装更新，跳过后续初始化");
+                return Ok(());
+            }
+
             // 应用运行状态：由灰条窗口按固定间隔采样系统负载驱动（见 status.rs）。
             app.manage(status::AppStatusState::new());
 
@@ -216,9 +227,7 @@ pub fn run() {
             // 开机自启：默认配置即开，这里把系统启动项对齐到配置（开发模式跳过）。
             autostart::sync(&handle, &initial_config);
 
-            // 自动更新：托管状态 + 发布版启动 3s 后静默检查一次。
-            // 开发模式默认不检查、也不执行安装；联调时设 PRISM3_UPDATE_ANCHOR（见 updater.rs）。
-            updater::init(&handle);
+            // 自动更新：状态已在上面托管；发布版启动 3s 后静默检查并自动下载。
             updater::schedule_startup_check(&handle);
 
             tray::init(app)?;
