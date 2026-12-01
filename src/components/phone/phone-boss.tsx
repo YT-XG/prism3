@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import {
+  ArrowDown,
+  ArrowUp,
   CircleAlert,
   CircleCheck,
   GripVertical,
@@ -17,23 +19,46 @@ import { cn } from "@/lib/utils";
  */
 type Phase = "idle" | "busy" | "done" | "error" | "offline";
 
-/** 上下滑按键的瞬时反馈。 */
+/** 竖滑的瞬时反馈（成败只靠颜色与图标表达，不写结果说明）。 */
 type SwipeFeedback = { direction: SwipeDirection; state: "busy" | "done" | "error" };
 
 /** 成功提示停留多久再回到「待按」（再久就挡住下一次点击的手感）。 */
 const FLASH_MS = 1600;
 
 /**
+ * 滚轮累计到多少像素才滑一次。
+ * 触控板一格常只有几像素，来一点就滑会让屏幕「一抖一抖」，必须攒够再动。
+ */
+const WHEEL_STEP = 42;
+
+/** 两次滑动之间至少隔这么久（一次 `input swipe` 本身就要 200ms 上下，连发只会互相打断）。 */
+const WHEEL_GAP_MS = 520;
+
+/** 现探一次 adb，返回「已授权的那台」的序列号；探不到返回 null。 */
+async function resolveSerial(): Promise<string | null> {
+  try {
+    const status = await ipc.phoneStatus();
+    const device = status.devices.find(
+      (item) => item.serial === status.selected && item.authorized,
+    );
+    return device?.serial ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * 手机「老板模式」悬浮窗（window label = `phone-boss`，由 `quick-panel.html` 承载）。
  *
- * 挂件上有三枚按键：**同步**（锁屏）+ **上 / 下**（竖滑一次：上 = 从上往下，下 = 从下往上）。
+ * 挂件上只有**一个**按键：**同步**（锁屏），竖滑不再占按钮——
+ * 鼠标在它上面**滚轮上下滚**就是滑一次屏幕（往下滚 = 从下往上滑，往上滚 = 从上往下滑）。
  * 它的用途是「老板走过来」那一刻：镜像窗口可以最小化到托盘，这块挂件始终置顶
  * 浮在所有窗口上面。
  *
  * 三条刻意的设计：
  * 1. **窗口不抢焦点**（`focusable: false`，见 `commands.rs::build_phone_boss_window`），
  *    所以按下它不会把用户正在用的窗口顶到后面；按钮本身靠鼠标事件照常工作。
- * 2. 设备序列号**每次点击都现探一次**（`phone_status` 只读 adb devices，几十毫秒）：
+ * 2. 设备序列号**每次动作都现探一次**（`phone_status` 只读 adb devices，几十毫秒）：
  *    挂件是常驻的，中途拔插数据线、换手机都不该让它变成一个点不动的按钮。
  * 3. 退出老板模式不占一个按钮：**右键挂件**（或回手机页再点一次「老板模式」）。
  */
@@ -42,6 +67,13 @@ export function PhoneBossPanel() {
   const [swipe, setSwipe] = useState<SwipeFeedback | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
   const swipeTimerRef = useRef<number | undefined>(undefined);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  /** 同一时刻只跑一次竖滑（`input swipe` 是阻塞的，连发会互相覆盖）。 */
+  const swipeBusyRef = useRef(false);
+  /** 滚轮累计的 `deltaY`：攒够 `WHEEL_STEP` 才算一次。 */
+  const wheelAccumRef = useRef(0);
+  /** 上次触发竖滑的时刻，用于 `WHEEL_GAP_MS` 节流。 */
+  const lastSwipeAtRef = useRef(0);
 
   useEffect(() => {
     return () => {
@@ -56,19 +88,6 @@ export function PhoneBossPanel() {
     void logDebug("老板模式挂件已挂载");
   }, []);
 
-  /** 现探一次 adb，返回「已授权的那台」的序列号；探不到返回 null。 */
-  const resolveSerial = async (): Promise<string | null> => {
-    try {
-      const status = await ipc.phoneStatus();
-      const device = status.devices.find(
-        (item) => item.serial === status.selected && item.authorized,
-      );
-      return device?.serial ?? null;
-    } catch {
-      return null;
-    }
-  };
-
   // 挂上就先探一次：没设备时按钮直接显示「未连接」，而不是让人点了才失败。
   useEffect(() => {
     let cancelled = false;
@@ -79,8 +98,6 @@ export function PhoneBossPanel() {
     return () => {
       cancelled = true;
     };
-    // 只在挂载时探一次；之后每次点击都会重新探。
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const schedule = (next: Phase) => {
@@ -111,31 +128,56 @@ export function PhoneBossPanel() {
     }
   };
 
-  /** 上/下滑：`up` = 从下往上，`down` = 从上往下（坐标由后端按屏幕尺寸算）。 */
-  const swipeOnce = async (direction: SwipeDirection) => {
-    if (swipe?.state === "busy") return;
+  /** 竖滑一次：`up` = 从下往上，`down` = 从上往下（坐标由后端按屏幕尺寸算）。 */
+  const swipeOnce = useCallback(async (direction: SwipeDirection) => {
+    if (swipeBusyRef.current) return;
+    swipeBusyRef.current = true;
     if (swipeTimerRef.current !== undefined) {
       window.clearTimeout(swipeTimerRef.current);
       swipeTimerRef.current = undefined;
     }
     setSwipe({ direction, state: "busy" });
-    const serial = await resolveSerial();
-    if (!serial) {
-      setSwipe(null);
-      setPhase("offline");
-      return;
-    }
     try {
+      const serial = await resolveSerial();
+      if (!serial) {
+        setSwipe(null);
+        setPhase("offline");
+        return;
+      }
       await ipc.phoneSwipeVertical(serial, direction);
       setSwipe({ direction, state: "done" });
     } catch {
       setSwipe({ direction, state: "error" });
+    } finally {
+      swipeBusyRef.current = false;
     }
     swipeTimerRef.current = window.setTimeout(() => {
       swipeTimerRef.current = undefined;
       setSwipe(null);
     }, FLASH_MS);
-  };
+  }, []);
+
+  // 滚轮必须挂**原生非 passive 监听**：React 的 `onWheel` 注册在根节点上是 passive 的，
+  // `preventDefault()` 无效（控制台还会丢一条 warning）。`deltaY` 一律累计，触控板上
+  // 那些几像素的小碎步不会各算一次滑动。
+  useEffect(() => {
+    const el = buttonRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      wheelAccumRef.current += event.deltaY;
+      if (Math.abs(wheelAccumRef.current) < WHEEL_STEP) return;
+      // 往下滚 = 屏幕从下往上滑（收起通知 / 内容上滚）；往上滚 = 屏幕从上往下滑。
+      const direction: SwipeDirection = wheelAccumRef.current > 0 ? "up" : "down";
+      wheelAccumRef.current = 0;
+      const now = performance.now();
+      if (swipeBusyRef.current || now - lastSwipeAtRef.current < WHEEL_GAP_MS) return;
+      lastSwipeAtRef.current = now;
+      void swipeOnce(direction);
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [swipeOnce]);
 
   const label =
     phase === "busy"
@@ -148,12 +190,15 @@ export function PhoneBossPanel() {
             ? "未连接"
             : "同步";
 
-  const Icon =
-    phase === "done" ? CircleCheck : phase === "error" ? CircleAlert : RefreshCw;
+  // 竖滑的瞬时反馈优先占按钮（一瞬即逝，锁屏那套文案照旧保留在下面）。
+  // 箭头只表示**滑动的方向**（`up` = 从下往上），不写「上滑 / 收起通知」这类说明。
+  const swipeState = swipe?.state ?? null;
+  const swipedIcon = swipe ? (swipe.direction === "up" ? ArrowUp : ArrowDown) : null;
+  const Icon = swipedIcon ?? (phase === "done" ? CircleCheck : phase === "error" ? CircleAlert : RefreshCw);
 
   // 文案刻意保持中性：这块挂件可能长时间浮在桌面上，不该让旁人一眼看出它在动手机。
-  // 连 tooltip 都只说「同步」——成功/失败只靠按钮颜色与图标表达，不写结果说明。
-  const tip = "同步设备状态 · 拖动可移动位置 · 右键关闭";
+  // 连 tooltip 都只说「同步」「滚轮上下滑动」——成功/失败只靠按钮颜色与图标表达。
+  const tip = "同步设备状态 · 滚轮上下滑动 · 拖动可移动位置 · 右键关闭";
 
   return (
     <div
@@ -176,15 +221,9 @@ export function PhoneBossPanel() {
           <GripVertical className="size-3.5" />
         </div>
 
-        {/* 下按钮 = 从下往上滑（收起通知 / 内容上滚）。 */}
-        <SwipeButton
-          label="下"
-          direction="up"
-          feedback={swipe}
-          onClick={() => void swipeOnce("up")}
-        />
-
+        {/* 唯一的按键：左键点 = 同步（锁屏），滚轮上下滚 = 竖滑一次。 */}
         <button
+          ref={buttonRef}
           type="button"
           onClick={() => void lock()}
           title={tip}
@@ -192,63 +231,20 @@ export function PhoneBossPanel() {
           className={cn(
             "flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium text-white transition-[filter,background-color,transform] select-none",
             "active:scale-[0.985] active:brightness-95",
-            phase === "idle" && "bg-[var(--brand)] hover:brightness-110",
-            phase === "busy" && "animate-pulse bg-[var(--brand)]",
-            phase === "done" && "bg-emerald-600/90",
-            phase === "error" && "bg-red-600/90",
-            phase === "offline" && "bg-white/10 text-white/60 hover:bg-white/15",
+            swipeState === "busy" && "animate-pulse bg-[var(--brand)]",
+            swipeState === "done" && "bg-emerald-600/90",
+            swipeState === "error" && "bg-red-600/90",
+            swipeState === null && phase === "idle" && "bg-[var(--brand)] hover:brightness-110",
+            swipeState === null && phase === "busy" && "animate-pulse bg-[var(--brand)]",
+            swipeState === null && phase === "done" && "bg-emerald-600/90",
+            swipeState === null && phase === "error" && "bg-red-600/90",
+            swipeState === null && phase === "offline" && "bg-white/10 text-white/60 hover:bg-white/15",
           )}
         >
           <Icon className="size-3.5" />
           {label}
         </button>
-
-        {/* 上按钮 = 从上往下滑（拉出通知栏 / 下拉刷新）。 */}
-        <SwipeButton
-          label="上"
-          direction="down"
-          feedback={swipe}
-          onClick={() => void swipeOnce("down")}
-        />
       </div>
     </div>
-  );
-}
-
-/** 上/下按键：文字标签 + 一次性颜色反馈（颜色与「同步」按钮同一套语义）。 */
-function SwipeButton({
-  label,
-  direction,
-  feedback,
-  onClick,
-}: {
-  /** 按钮上的字：`上` = 从上往下滑，`下` = 从下往上滑。 */
-  label: "上" | "下";
-  direction: SwipeDirection;
-  feedback: SwipeFeedback | null;
-  onClick: () => void;
-}) {
-  const state = feedback?.direction === direction ? feedback.state : null;
-  const Icon = state === "done" ? CircleCheck : state === "error" ? CircleAlert : null;
-  const tip =
-    direction === "up" ? "下：从下往上滑动" : "上：从上往下滑动";
-
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      title={`${tip} · 拖动可移动位置 · 右键关闭`}
-      aria-label={tip}
-      className={cn(
-        "flex h-full w-9 shrink-0 items-center justify-center rounded-xl text-[13px] font-medium text-white transition-[filter,background-color,transform] select-none",
-        "active:scale-[0.985] active:brightness-95",
-        state === null && "bg-white/10 hover:bg-white/15",
-        state === "busy" && "animate-pulse bg-[var(--brand)]",
-        state === "done" && "bg-emerald-600/90",
-        state === "error" && "bg-red-600/90",
-      )}
-    >
-      {Icon ? <Icon className="size-3.5" /> : label}
-    </button>
   );
 }
