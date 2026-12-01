@@ -32,6 +32,11 @@ type Phase = "idle" | "busy" | "done" | "error";
  *
  * 刻意**不做点按**：没有画面时点哪都是盲点，`input swipe` 距离一短还会被系统当成点击——
  * 与其在随机位置点一下，不如干脆不发。页面上的按键（返回 / 主页 / 最近任务）负责导航。
+ *
+ * 鼠标悬停时板面上画一个跟手的空心小圈：**手机端的真指针做不出来**——adb 的
+ * `input mouse motionevent` 只接受 DOWN/UP/MOVE/CANCEL（没有 HOVER_MOVE），而屏幕上那枚
+ * 指针是 Android InputReader 的 PointerController 给「真实鼠标设备」画的，注入事件绕过了
+ * 那一层；未 root 也造不出虚拟鼠标设备。所以只能把「指哪」画在板面自己身上。
  */
 export function PhonePad({
   onDrag,
@@ -51,6 +56,8 @@ export function PhonePad({
   const [phase, setPhase] = useState<Phase>("idle");
   const [origin, setOrigin] = useState<{ x: number; y: number } | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number } | null>(null);
+  /** 没按住时任一处悬停的位置：画一个跟手的小光标（手机端真指针做不出来，见文件尾注释）。 */
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
   const dragRef = useRef<{ x: number; y: number; startedAt: number } | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
 
@@ -87,8 +94,12 @@ export function PhonePad({
   };
 
   const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
     const point = localPoint(event);
+    if (!dragRef.current) {
+      // 只悬停没按住：留一个跟手的小点，板面才像块真触控板（不然鼠标一到就「消失」了）。
+      setHover({ x: point.x, y: point.y });
+      return;
+    }
     setPointer({ x: point.x, y: point.y });
   };
 
@@ -102,6 +113,8 @@ export function PhonePad({
     const drag = dragRef.current;
     if (!drag) return;
     const point = localPoint(event);
+    // 松手后光标留在原地（板面不「空掉」），下次移动再跟手。
+    setHover({ x: point.x, y: point.y });
     reset();
 
     const offsetX = point.x - drag.x;
@@ -160,6 +173,9 @@ export function PhonePad({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={reset}
+      onPointerLeave={() => {
+        if (!dragRef.current) setHover(null);
+      }}
     >
       {hint && !origin ? (
         <p
@@ -190,6 +206,24 @@ export function PhonePad({
             r={7}
             fill="var(--brand)"
             fillOpacity={0.85}
+          />
+        </svg>
+      ) : hover ? (
+        // 悬停光标：空心圈 + 中心点，跟手但不打扰；一按住就换成上面那条拖动轨迹。
+        <svg className="pointer-events-none absolute inset-0 h-full w-full">
+          <circle
+            cx={hover.x}
+            cy={hover.y}
+            r={6}
+            fill="none"
+            stroke={dark ? "rgba(255,255,255,0.55)" : "rgba(15,23,42,0.45)"}
+            strokeWidth={1.5}
+          />
+          <circle
+            cx={hover.x}
+            cy={hover.y}
+            r={1.8}
+            fill={dark ? "rgba(255,255,255,0.75)" : "rgba(15,23,42,0.6)"}
           />
         </svg>
       ) : null}

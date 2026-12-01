@@ -9,6 +9,7 @@ import {
   GripVertical,
   RefreshCw,
 } from "lucide-react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { debug as logDebug, error as logError } from "@tauri-apps/plugin-log";
 
 import { PhonePad, type PadGesture } from "@/components/phone/phone-pad";
@@ -29,6 +30,12 @@ const FLASH_MS = 1600;
 
 /** 板子收起 / 展开的过渡时长，必须与下面的 `duration-200` 一致（收起后靠它才剪回 region）。 */
 const COLLAPSE_MS = 200;
+
+/**
+ * 箭头条上「按下后移动多少像素才算拖动挂件」。
+ * 没超过就是一次点击（展开 / 收起）——不然手一抖，按钮就点不动了。
+ */
+const DRAG_THRESHOLD_PX = 4;
 
 /**
  * 滚轮累计到多少像素才滑一次。
@@ -63,11 +70,16 @@ async function probeSerial(): Promise<string | null> {
 /**
  * 手机「老板模式」悬浮窗（window label = `phone-boss`，由 `quick-panel.html` 承载）。
  *
- * 一枚按键 + 一块板：
+ * 一枚胶囊 + 一条箭头 + 一块板：
  * 1. **同步**（锁屏）：左键点一下就行；鼠标在它上面滚轮 = 竖滑一次。
- * 2. 按键**上方**那条窄条是展开箭头：点开之后上面多出一块**数位板**（`PhonePad`），
- *    在板面上拖动 = 手机上同方向滑一次（笔记本触控板的手感）。窗口由 Rust 侧
- *    `phone_boss_set_expanded` 按高度展开，**底边与右边原地不动**。
+ * 2. 胶囊**上方**那条窄条是箭头：点一下展开 / 收起，按住拖动则移动挂件——
+ *    这是整块挂件**唯一**的拖动区（别再把 `data-tauri-drag-region` 挂回容器，
+ *    箭头两侧的空白能拖着走时，按钮边上轻轻一蹭就变成拖窗）。
+ * 3. 展开后上方多出一块**数位板**（`PhonePad`），在板面上拖动 = 手机上同方向滑一次
+ *    （笔记本触控板的手感），鼠标悬停时板面上有一个跟手的小圆点。
+ *
+ * 窗口**恒为 232×300、尺寸从不改**：收起只是把板面高度 CSS 归零，再用 `SetWindowRgn`
+ * （Rust `apply_boss_hit_region`）把可点区剪到最下面 `PHONE_BOSS_LIVE_HEIGHT` 那一条。
  *
  * 它的用途是「老板走过来」那一刻：镜像窗口可以最小化到托盘，这块挂件始终置顶
  * 浮在所有窗口上面。
@@ -96,6 +108,8 @@ export function PhoneBossPanel() {
   const serialRef = useRef<{ serial: string; at: number } | null>(null);
   /** 收起后延迟剪回窗口可点区域的那个定时器。 */
   const collapseTimerRef = useRef<number | undefined>(undefined);
+  /** 箭头条按下时的起点：动了才算拖动、没动就是点击（见 `DRAG_THRESHOLD_PX`）。 */
+  const arrowPressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -274,6 +288,38 @@ export function PhoneBossPanel() {
       });
   };
 
+  /**
+   * 挂件的拖动把手**只有箭头条**：早先整块容器都是 `data-tauri-drag-region`，
+   * 连箭头两侧的空白都能拖着走，想点按钮时很容易误拖。
+   *
+   * 这里不用 `data-tauri-drag-region`（它一按下就开始拖，会吃掉箭头那一下点击）：
+   * 自己记起点，真移动了才 `startDragging()`，没动就当作点击去展开 / 收起。
+   */
+  const onArrowPointerDown = (event: React.PointerEvent<HTMLButtonElement>) => {
+    if (event.button !== 0) return;
+    arrowPressRef.current = { x: event.screenX, y: event.screenY, dragging: false };
+  };
+
+  const onArrowPointerMove = (event: React.PointerEvent<HTMLButtonElement>) => {
+    const press = arrowPressRef.current;
+    if (!press || press.dragging) return;
+    if (
+      Math.abs(event.screenX - press.x) + Math.abs(event.screenY - press.y) <
+      DRAG_THRESHOLD_PX
+    ) {
+      return;
+    }
+    press.dragging = true;
+    void getCurrentWindow().startDragging().catch(() => {});
+  };
+
+  const onArrowPointerUp = () => {
+    const press = arrowPressRef.current;
+    arrowPressRef.current = null;
+    if (!press || press.dragging) return;
+    toggleExpanded();
+  };
+
   const label =
     phase === "busy"
       ? "同步中…"
@@ -299,66 +345,68 @@ export function PhoneBossPanel() {
 
   // 文案刻意保持中性：这块挂件可能长时间浮在桌面上，不该让旁人一眼看出它在动手机。
   // 连 tooltip 都只说「同步」「滚轮或板面滑动」——成功/失败只靠按钮颜色与图标表达。
-  const tip = "同步设备状态 · 滚轮或板面滑动 · 拖动可移动位置 · 右键关闭";
+  const tip = "同步设备状态 · 滚轮或板面滑动 · 拖动箭头可移动位置 · 右键关闭";
 
   return (
     <div
-      data-tauri-drag-region
       title={tip}
       onContextMenu={(event) => {
         // 右键 = 退出老板模式：悬浮窗上不额外放退出按钮。
         event.preventDefault();
         void ipc.closePhoneBoss().catch(() => {});
       }}
-      // 窗口恒为 192×264（内容靠底对齐），**尺寸从不改**：
-      //   展开态内容 = p-4(16×2) + 板面 160 + 6 + 箭头条 16 + 6 + 胶囊 44 = 264；
-      //   收起态板面高度归零，只剩 32 + 6 + 16 + 6 + 44 = 104（`PHONE_BOSS_LIVE_HEIGHT`）。
+      // 窗口恒为 232×300（内容靠底对齐），**尺寸从不改**：
+      //   展开态内容 = p-4(16×2) + 板面 200 + 6 + 箭头条 16 + 6 + 胶囊 40 = 300；
+      //   收起态板面高度归零，只剩 32 + 6 + 16 + 6 + 40 = 100（`PHONE_BOSS_LIVE_HEIGHT`）。
       // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_HEIGHT / PHONE_BOSS_LIVE_HEIGHT 对齐。**
-      className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4"
+      className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4 select-none"
     >
       {/* 数位板**常驻挂载**：收起时高度归零（被 overflow 剪掉，不卸载），
-          展开靠 CSS 把高度 0 → 160 推开——挂件整体从底部往上长，胶囊原地不动。
+          展开靠 CSS 把高度 0 → 200 推开——挂件整体从底部往上长，胶囊原地不动。
           这就是「窗口不缩放、动效全交给前端」的那条路：没有 resize 就没有闪动。 */}
       <div
         className={cn(
-          "w-[160px] shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out",
-          expanded ? "h-[160px] opacity-100" : "h-0 opacity-0",
+          "w-[200px] shrink-0 overflow-hidden transition-[height,opacity] duration-200 ease-out",
+          expanded ? "h-[200px] opacity-100" : "h-0 opacity-0",
         )}
       >
         <PhonePad
           variant="dark"
-          className={cn("h-[160px] w-[160px]", !expanded && "pointer-events-none")}
+          className={cn("h-[200px] w-[200px]", !expanded && "pointer-events-none")}
           onDrag={handlePadDrag}
         />
       </div>
 
-      {/* 展开 / 收起：按键上方那条窄条，也是整块挂件唯一「不碰手机」的控件。 */}
+      {/* 展开 / 收起 + **整块挂件唯一的拖动把手**：箭头条。
+          点一下 = 展开 / 收起；按住拖 = 移动挂件（其余部分都不再能拖，见 `onArrowPointerDown`）。 */}
       <button
         type="button"
-        onClick={() => void toggleExpanded()}
+        onPointerDown={onArrowPointerDown}
+        onPointerMove={onArrowPointerMove}
+        onPointerUp={onArrowPointerUp}
+        onPointerCancel={() => {
+          arrowPressRef.current = null;
+        }}
         aria-expanded={expanded}
         aria-label={expanded ? "收起数位板" : "展开数位板"}
         title={
           expanded
-            ? "收起数位板 · 拖动可移动位置 · 右键关闭"
-            : "展开数位板 · 拖动可移动位置 · 右键关闭"
+            ? "收起数位板 · 按住拖动可移动位置 · 右键关闭"
+            : "展开数位板 · 按住拖动可移动位置 · 右键关闭"
         }
-        className="flex h-4 w-16 shrink-0 items-center justify-center rounded-full bg-[#10141c] text-white/40 transition-colors select-none hover:bg-[#171c26] hover:text-white/75"
+        className="flex h-4 w-16 shrink-0 cursor-grab items-center justify-center rounded-full bg-[#10141c] text-white/40 transition-colors select-none hover:bg-[#171c26] hover:text-white/75 active:cursor-grabbing"
       >
         <ChevronUp
           className={cn(
-            "size-3 transition-transform duration-300 ease-out",
+            "pointer-events-none size-3 transition-transform duration-300 ease-out",
             expanded && "rotate-180",
           )}
         />
       </button>
 
-      <div className="flex h-11 w-[160px] shrink-0 items-center gap-1 rounded-xl bg-[#10141c] p-1">
-        {/* 拖动把手：整窗唯一的「非按键」区域，窗口不给焦点，只能靠它换位置。 */}
-        <div
-          data-tauri-drag-region
-          className="flex h-full w-3.5 shrink-0 cursor-move items-center justify-center text-white/35"
-        >
+      <div className="flex h-10 w-[124px] shrink-0 items-center gap-1 rounded-lg bg-[#10141c] p-1">
+        {/* 把手图标只是「这里能拖」的暗示，本身不接拖动（拖动只在箭头条上）。 */}
+        <div className="flex h-full w-3 shrink-0 items-center justify-center text-white/35">
           <GripVertical className="size-3" />
         </div>
 
