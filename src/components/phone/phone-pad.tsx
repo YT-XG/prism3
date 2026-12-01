@@ -132,7 +132,7 @@ export function PhonePad({
   };
 
   const dark = variant === "dark";
-  const grid = dark ? "rgba(255,255,255,0.10)" : "rgba(15,23,42,0.12)";
+  const grid = dark ? "rgba(255,255,255,0.06)" : "rgba(15,23,42,0.12)";
 
   return (
     <div
@@ -140,8 +140,10 @@ export function PhonePad({
       aria-label="数位板（拖动即滑动手机）"
       className={cn(
         "relative select-none overflow-hidden rounded-xl transition-[box-shadow,opacity]",
+        // 挂件窗口是**透明**的：板面必须自己带实底，否则 4% 白底叠在桌面壁纸上
+        // 几乎看不见（「点了箭头没弹出板」第一版根因就是它——窗口明明长高了，板子却是透明的）。
         dark
-          ? "bg-white/[0.04] shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+          ? "border border-white/12 bg-[#10141c] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
           : "border border-border/70 bg-muted/30",
         phase === "busy" && "ring-2 ring-[var(--brand)]",
         phase === "done" && "ring-2 ring-emerald-500",

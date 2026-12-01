@@ -2248,9 +2248,9 @@ const PHONE_BOSS_WIDTH: f64 = 232.0;
 ///
 /// **这三个数字必须与 `phone-boss.tsx` 的布局逐项对齐**：窗口是透明的、
 /// 内容又靠底对齐，差几像素就会把胶囊挤出窗口（被裁掉一半，还不报错）。
-const PHONE_BOSS_COLLAPSED_HEIGHT: f64 = 112.0;
+const PHONE_BOSS_COLLAPSED_HEIGHT: f64 = 76.0;
 /// 展开态高度 = 收起态 + 间距 6 + 数位板 200。
-const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 318.0;
+const PHONE_BOSS_EXPANDED_HEIGHT: f64 = 304.0;
 /// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
 const PHONE_BOSS_INSET: f64 = 16.0;
 /// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。

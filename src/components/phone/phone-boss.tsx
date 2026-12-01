@@ -301,7 +301,7 @@ export function PhoneBossPanel() {
         event.preventDefault();
         void ipc.closePhoneBoss().catch(() => {});
       }}
-      // 高度 = p-4(16×2) + 板面 200 + 6 + 箭头条 18 + 6 + 胶囊 56；收起态没有板面那一段。
+      // 高度 = p-4(16×2) + 板面 200 + 6 + 箭头条 16 + 6 + 胶囊 44；收起态没有板面那一段（32 + 44 = 76）。
       // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_COLLAPSED/EXPANDED_HEIGHT 对齐。**
       className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4"
     >
@@ -324,12 +324,12 @@ export function PhoneBossPanel() {
             ? "收起数位板 · 拖动可移动位置 · 右键关闭"
             : "展开数位板 · 拖动可移动位置 · 右键关闭"
         }
-        className="flex h-[18px] w-[88px] shrink-0 items-center justify-center rounded-full bg-[#10141c]/95 text-white/40 transition-colors select-none hover:text-white/75"
+        className="flex h-4 w-[80px] shrink-0 items-center justify-center rounded-full bg-[#10141c]/95 text-white/40 transition-colors select-none hover:text-white/75"
       >
         {expanded ? <ChevronDown className="size-3" /> : <ChevronUp className="size-3" />}
       </button>
 
-      <div className="flex h-14 w-[200px] shrink-0 items-center gap-1 rounded-2xl bg-[#10141c]/95 p-1">
+      <div className="flex h-11 w-[200px] shrink-0 items-center gap-1 rounded-xl bg-[#10141c]/95 p-1">
         {/* 拖动把手：整窗唯一的「非按键」区域，窗口不给焦点，只能靠它换位置。 */}
         <div
           data-tauri-drag-region
@@ -346,7 +346,7 @@ export function PhoneBossPanel() {
           title={tip}
           aria-label={tip}
           className={cn(
-            "flex h-full min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl text-[13px] font-medium text-white transition-[filter,background-color,transform] select-none",
+            "flex h-full min-w-0 flex-1 items-center justify-center gap-1 rounded-lg text-xs font-medium text-white transition-[filter,background-color,transform] select-none",
             "active:scale-[0.985] active:brightness-95",
             gestureState === "busy" && "animate-pulse bg-[var(--brand)]",
             gestureState === "done" && "bg-emerald-600/90",
@@ -358,7 +358,7 @@ export function PhoneBossPanel() {
             gestureState === null && phase === "offline" && "bg-white/10 text-white/60 hover:bg-white/15",
           )}
         >
-          <Icon className="size-3.5" />
+          <Icon className="size-3" />
           {label}
         </button>
       </div>
