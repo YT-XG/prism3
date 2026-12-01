@@ -332,7 +332,7 @@ export function ProjectsPanel() {
                     </span>
                     {runningCount > 0 && (
                       <span
-                        className="size-1.5 shrink-0 rounded-full bg-emerald-500"
+                        className="status-breathe size-1.5 shrink-0 rounded-full bg-emerald-500"
                         title={`${runningCount} 个命令运行中`}
                       />
                     )}
@@ -539,9 +539,7 @@ export function ProjectsPanel() {
                       <Terminal className="size-5" aria-hidden="true" />
                     </span>
                     <p className="text-sm font-medium">还没有运行记录</p>
-                    <p className="max-w-sm text-xs text-muted-foreground">
-                      点上面的命令启动，输出会实时显示在这里；停止会结束整棵进程树。
-                    </p>
+                    <p className="text-xs text-muted-foreground">点上面的命令启动，输出实时出现在这里</p>
                   </div>
                 )}
               </>

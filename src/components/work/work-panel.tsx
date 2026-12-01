@@ -4,10 +4,13 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  Clock,
   FileText,
+  FolderGit2,
   Pencil,
   Plus,
   Trash2,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -538,10 +541,14 @@ export function WorkPanel({
         </div>
 
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          <StatBox label="完成项" value={String(filteredLogs.length)} />
-          <StatBox label="合计工时" value={totalHours > 0 ? formatHours(totalHours) : "0h"} />
-          <StatBox label="涉及项目" value={String(coveredProjects)} />
-          <StatBox label="未来计划" value={String(filteredPlans.length)} />
+          <StatBox icon={CheckCircle2} label="完成项" value={String(filteredLogs.length)} />
+          <StatBox
+            icon={Clock}
+            label="合计工时"
+            value={totalHours > 0 ? formatHours(totalHours) : "0h"}
+          />
+          <StatBox icon={FolderGit2} label="涉及项目" value={String(coveredProjects)} />
+          <StatBox icon={CalendarClock} label="未来计划" value={String(filteredPlans.length)} />
         </div>
 
         <PlanList
@@ -572,7 +579,10 @@ export function WorkPanel({
 
           <div className="mt-2 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
             {filteredLogs.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center gap-1.5 text-center">
+              <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-brand-soft text-brand">
+                  <FileText className="size-5" aria-hidden />
+                </span>
                 <p className="text-sm font-medium">
                   {filter.kind === "project"
                     ? "这个项目在这段时间还没有记录"
@@ -580,9 +590,7 @@ export function WorkPanel({
                       ? "这段时间没有未归属的记录"
                       : "这段时间还没有记录"}
                 </p>
-                <p className="max-w-sm text-xs text-muted-foreground">
-                  在上面的输入框写一行就能记下；也可以在快捷小窗的「记录」页随手记。
-                </p>
+                <p className="text-xs text-muted-foreground">写一行就能记下，或去快捷小窗的「记录」页随手记</p>
               </div>
             ) : (
               grouped.map((entries) => {
@@ -722,7 +730,7 @@ function PlanList({
       <div className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {plans.length === 0 ? (
           <p className="rounded-lg bg-muted/30 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
-            还没有计划。把要做的事先写进来，完成后点 ✓ 转为完成记录。
+            还没有计划 · 写进来后点 ✓ 即转为完成记录
           </p>
         ) : (
           plans.map((plan) => {
@@ -842,11 +850,26 @@ function FilterRow({
   );
 }
 
-function StatBox({ label, value }: { label: string; value: string }) {
+function StatBox({
+  icon: Icon,
+  label,
+  value,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+}) {
   return (
-    <div className="glass-card flex flex-col rounded-xl px-3 py-2">
-      <span className="font-heading text-lg font-semibold tabular-nums">{value}</span>
-      <span className="text-[11px] text-muted-foreground">{label}</span>
+    <div className="glass-card flex items-center gap-2.5 rounded-xl px-3 py-2">
+      <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+        <Icon className="size-4" aria-hidden />
+      </span>
+      <div className="flex min-w-0 flex-col">
+        <span className="font-heading text-lg font-semibold leading-tight tabular-nums">
+          {value}
+        </span>
+        <span className="text-[11px] text-muted-foreground">{label}</span>
+      </div>
     </div>
   );
 }
