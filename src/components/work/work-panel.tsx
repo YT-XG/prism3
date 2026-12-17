@@ -297,7 +297,7 @@ export function WorkPanel({
       <aside className="glass-card flex w-56 shrink-0 flex-col rounded-xl p-3">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-medium text-muted-foreground">项目</h2>
-          <span className="text-[11px] text-muted-foreground tabular-nums">{projects.length}</span>
+          <span className="text-xs text-muted-foreground tabular-nums">{projects.length}</span>
         </div>
 
         <div className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
@@ -349,7 +349,7 @@ export function WorkPanel({
                     {project.name}
                   </button>
                 )}
-                <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                   {countByProject.get(project.id) ?? 0}
                 </span>
                 {renamingId !== project.id &&
@@ -400,7 +400,7 @@ export function WorkPanel({
           )}
 
           {projects.length === 0 && (
-            <p className="mt-1 rounded-lg bg-muted/30 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+            <p className="mt-1 rounded-lg bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
               还没有项目。工作记录可以先不归属项目，之后再补。
             </p>
           )}
@@ -571,7 +571,7 @@ export function WorkPanel({
                 ))}
               </TabsList>
             </Tabs>
-            <span className="text-[11px] text-muted-foreground tabular-nums">
+            <span className="text-xs text-muted-foreground tabular-nums">
               {filteredLogs.length} 项
               {filteredLogs.length > 0 && totalHours > 0 ? ` · ${formatHours(totalHours)}` : ""}
             </span>
@@ -590,14 +590,14 @@ export function WorkPanel({
                       ? "这段时间没有未归属的记录"
                       : "这段时间还没有记录"}
                 </p>
-                <p className="text-xs text-muted-foreground">写一行就能记下，或去快捷小窗的「记录」页随手记</p>
+                <p className="text-xs text-muted-foreground">写一行就能记下；也可以在工作台卡片或命令面板快速进入</p>
               </div>
             ) : (
               grouped.map((entries) => {
                 const dayHours = entries.reduce((sum, log) => sum + Math.max(0, log.hours), 0);
                 return (
                   <section key={dayKey(entries[0].finishedAt)} className="flex flex-col gap-0.5">
-                    <h3 className="flex items-baseline gap-2 px-2 text-[11px] font-medium text-muted-foreground">
+                    <h3 className="flex items-baseline gap-2 px-2 text-xs font-medium text-muted-foreground">
                       {formatDayLabel(entries[0].finishedAt)}
                       <span className="font-normal tabular-nums">
                         {entries.length} 项
@@ -609,26 +609,26 @@ export function WorkPanel({
                       key={log.id}
                       className="group flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-muted/30"
                     >
-                      <span className="w-10 shrink-0 pt-0.5 text-[11px] text-muted-foreground tabular-nums">
+                      <span className="w-10 shrink-0 pt-0.5 text-xs text-muted-foreground tabular-nums">
                         {formatClock(log.finishedAt)}
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="text-sm font-medium break-words">{log.title}</span>
                           {log.projectName && (
-                            <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                            <Badge variant="outline" className="h-4 px-1.5 text-xs">
                               {log.projectName}
                             </Badge>
                           )}
                           <span
                             className={cn(
-                              "inline-flex h-4 items-center rounded-full px-1.5 text-[10px] font-medium",
+                              "inline-flex h-4 items-center rounded-full px-1.5 text-xs font-medium",
                               WORK_KIND_CLASS[log.kind],
                             )}
                           >
                             {WORK_KIND_LABELS[log.kind]}
                           </span>
-                          <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                          <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                             {formatHours(log.hours)}
                           </span>
                         </div>
@@ -724,12 +724,12 @@ function PlanList({
           <CalendarClock className="size-3.5 text-brand" aria-hidden />
           未来计划
         </span>
-        <span className="text-[11px] text-muted-foreground tabular-nums">{plans.length} 项</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{plans.length} 项</span>
       </div>
 
       <div className="mt-2 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         {plans.length === 0 ? (
-          <p className="rounded-lg bg-muted/30 px-2.5 py-2 text-[11px] leading-relaxed text-muted-foreground">
+          <p className="rounded-lg bg-muted/30 px-2.5 py-2 text-xs leading-relaxed text-muted-foreground">
             还没有计划 · 写进来后点 ✓ 即转为完成记录
           </p>
         ) : (
@@ -742,7 +742,7 @@ function PlanList({
               >
                 <span
                   className={cn(
-                    "w-14 shrink-0 pt-0.5 text-[11px] tabular-nums",
+                    "w-14 shrink-0 pt-0.5 text-xs tabular-nums",
                     overdue ? "text-destructive" : "text-muted-foreground",
                   )}
                   title={overdue ? "计划日期已过" : undefined}
@@ -753,19 +753,19 @@ function PlanList({
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium break-words">{plan.title}</span>
                     {plan.projectName && (
-                      <Badge variant="outline" className="h-4 px-1.5 text-[10px]">
+                      <Badge variant="outline" className="h-4 px-1.5 text-xs">
                         {plan.projectName}
                       </Badge>
                     )}
                     <span
                       className={cn(
-                        "inline-flex h-4 items-center rounded-full px-1.5 text-[10px] font-medium",
+                        "inline-flex h-4 items-center rounded-full px-1.5 text-xs font-medium",
                         WORK_KIND_CLASS[plan.kind],
                       )}
                     >
                       {WORK_KIND_LABELS[plan.kind]}
                     </span>
-                    <span className="ml-auto shrink-0 text-[11px] text-muted-foreground tabular-nums">
+                    <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">
                       {formatHours(plan.hours)}
                     </span>
                   </div>
@@ -845,7 +845,7 @@ function FilterRow({
       )}
     >
       <span className="min-w-0 flex-1 truncate text-left">{label}</span>
-      <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">{count}</span>
+      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{count}</span>
     </button>
   );
 }
@@ -868,7 +868,7 @@ function StatBox({
         <span className="font-heading text-lg font-semibold leading-tight tabular-nums">
           {value}
         </span>
-        <span className="text-[11px] text-muted-foreground">{label}</span>
+        <span className="text-xs text-muted-foreground">{label}</span>
       </div>
     </div>
   );

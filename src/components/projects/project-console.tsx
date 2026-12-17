@@ -105,7 +105,7 @@ export function ProjectConsole({
             <span className="mx-1 text-muted-foreground">·</span>
             {run.commandName}
           </p>
-          <p className="truncate text-[0.65rem] text-muted-foreground" title={run.workdir}>
+          <p className="truncate text-xs text-muted-foreground" title={run.workdir}>
             {run.workdir}
           </p>
         </div>
@@ -125,7 +125,7 @@ export function ProjectConsole({
 
         <span
           className={cn(
-            "shrink-0 rounded-full px-2 py-0.5 text-[0.65rem] font-medium tabular-nums",
+            "shrink-0 rounded-full px-2 py-0.5 text-xs font-medium tabular-nums",
             status.tone,
           )}
         >
@@ -177,9 +177,9 @@ export function ProjectConsole({
         className="min-h-0 flex-1 overflow-auto bg-[#101116] px-3 py-2.5"
       >
         {lines.length === 0 ? (
-          <p className="font-mono text-[11px] text-zinc-500">等待输出…</p>
+          <p className="font-mono text-xs text-zinc-500">等待输出…</p>
         ) : (
-          <pre className="font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-all">
+          <pre className="font-mono text-xs leading-relaxed whitespace-pre-wrap break-all">
             {lines.map((line, index) => (
               <span
                 key={index}

@@ -149,7 +149,7 @@ function ClipboardRow({
         <div
           className={cn(
             "truncate text-muted-foreground",
-            compact ? "text-[10px]" : "text-[11px]",
+            compact ? "text-xs" : "text-xs",
           )}
         >
           {isText ? `${entry.textLength} 字` : imageSizeLabel(entry)}
@@ -159,7 +159,7 @@ function ClipboardRow({
       </div>
 
       {!compact && (
-        <span className="shrink-0 text-[11px] text-muted-foreground tabular-nums">
+        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
           {formatBytes(entry.size)}
         </span>
       )}

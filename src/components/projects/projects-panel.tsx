@@ -337,7 +337,7 @@ export function ProjectsPanel() {
                       />
                     )}
                   </span>
-                  <span className="truncate pl-5 text-[0.65rem] text-muted-foreground">
+                  <span className="truncate pl-5 text-xs text-muted-foreground">
                     {project.path || "按各命令目录启动"}
                   </span>
                 </button>
@@ -365,7 +365,7 @@ export function ProjectsPanel() {
 
                   {gitState?.isRepo && (
                     <span
-                      className="flex shrink-0 items-center gap-1 rounded-md bg-muted/40 px-1.5 py-0.5 text-[0.68rem] text-muted-foreground"
+                      className="flex shrink-0 items-center gap-1 rounded-md bg-muted/40 px-1.5 py-0.5 text-xs text-muted-foreground"
                       title={`${gitState.branch} · ${
                         gitState.dirty ? `${gitState.changes} 个未提交改动` : "工作区干净"
                       }`}
@@ -481,7 +481,7 @@ export function ProjectsPanel() {
                   })}
 
                   {activeProject.commands.length === 0 && (
-                    <span className="text-[0.7rem] text-muted-foreground">
+                    <span className="text-xs text-muted-foreground">
                       未配置启动命令，点右上角铅笔添加
                     </span>
                   )}

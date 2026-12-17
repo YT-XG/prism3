@@ -170,7 +170,7 @@ export function NoteEditor({ note, notes, revision, onOpenNote, onCreateNote }: 
             <FilePlus2 data-icon="inline-start" />
             新建速记
           </Button>
-          <span className="text-[11px] text-muted-foreground">也可以先点左侧的「+」按文件夹归类</span>
+          <span className="text-xs text-muted-foreground">也可以先点左侧的「+」按文件夹归类</span>
         </div>
       </div>
     );
@@ -324,7 +324,7 @@ export function NoteEditor({ note, notes, revision, onOpenNote, onCreateNote }: 
 
       <NotesBacklinks noteId={noteId} revision={revision} onOpenNote={onOpenNote} />
 
-      <p className="shrink-0 truncate text-[0.65rem] text-muted-foreground">
+      <p className="shrink-0 truncate text-xs text-muted-foreground">
         {note.sourceUrl ? `来源：${note.sourceUrl}` : "输入即自动保存（600ms 防抖）"}
       </p>
     </div>

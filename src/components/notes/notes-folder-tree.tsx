@@ -553,7 +553,7 @@ function RootGroupRow({
       >
         <Inbox className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         <span className="truncate text-xs">{row.label}</span>
-        <span className="shrink-0 text-[0.65rem] text-muted-foreground">（{row.count ?? 0}）</span>
+        <span className="shrink-0 text-xs text-muted-foreground">（{row.count ?? 0}）</span>
       </button>
       <button
         type="button"
@@ -675,7 +675,7 @@ function NoteRow({
       >
         <span className="truncate text-xs">{row.label}</span>
         {row.sublabel && (
-          <span className="truncate text-[0.65rem] text-muted-foreground">{row.sublabel}</span>
+          <span className="truncate text-xs text-muted-foreground">{row.sublabel}</span>
         )}
       </button>
       <button
@@ -716,7 +716,7 @@ function TrashList({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center justify-between px-1">
-        <span className="text-[0.65rem] text-muted-foreground">{trashedNotes.length} 条</span>
+        <span className="text-xs text-muted-foreground">{trashedNotes.length} 条</span>
         <Button
           variant="ghost"
           size="sm"
@@ -744,14 +744,14 @@ function TrashList({
               </button>
               <button
                 type="button"
-                className="text-[0.65rem] text-muted-foreground hover:text-foreground"
+                className="text-xs text-muted-foreground hover:text-foreground"
                 onClick={() => onRestoreNote(note.id)}
               >
                 还原
               </button>
               <button
                 type="button"
-                className="text-[0.65rem] text-destructive"
+                className="text-xs text-destructive"
                 onClick={() => onRequestPurge(note)}
               >
                 删除

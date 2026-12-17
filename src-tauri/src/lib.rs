@@ -31,6 +31,22 @@ use std::sync::RwLock;
 use tauri::{AppHandle, Emitter, Manager, WindowEvent};
 use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 
+/// 全局快捷键：唤起主窗口并请求前端切换命令面板（原 hub 组合窗口已并入主窗口）。
+pub fn show_main_and_palette(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        if let Err(err) = window
+            .show()
+            .and_then(|_| window.unminimize())
+            .and_then(|_| window.set_focus())
+        {
+            log::warn!("唤起主窗口失败：{err}");
+        }
+    }
+    if let Err(err) = app.emit("palette:toggle", ()) {
+        log::warn!("通知命令面板失败：{err}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -141,7 +157,6 @@ pub fn run() {
             let launched_by_autostart = autostart::launched_by_autostart();
 
             let initial_config = config::load(&handle);
-            let quick_panel_enabled = initial_config.quick_panel;
             let file_search_enabled = initial_config.file_search;
             let file_search_roots = initial_config.file_search_roots.clone();
             app.manage(config::AppState {
@@ -277,12 +292,8 @@ pub fn run() {
                 }
             }
 
-            // 快捷小窗窗口按需创建：仅在配置启用时创建，功能关闭则不占用 WebView。
-            if quick_panel_enabled {
-                if let Err(err) = commands::ensure_quick_panel_windows(&handle) {
-                    log::error!("创建快捷小窗窗口失败：{err}");
-                }
-            }
+            // 原快捷小窗（灰条 + 面板）已并入主窗口侧栏 + 命令面板，不再创建额外 WebView 窗口。
+            // （`quick_panel` 配置键保留以兼容旧配置文件，不再驱动窗口。）
 
             // 文件搜索：落盘索引新鲜就直接复用（不重扫），过期或索引根变了才在后台重建。
             if file_search_enabled {

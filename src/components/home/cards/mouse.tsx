@@ -49,7 +49,7 @@ export function MouseCard() {
 
       <div className="flex flex-col gap-1.5">
         <HomeBar percent={percent ?? 0} />
-        <div className="flex items-center justify-between gap-2 text-[0.65rem] text-muted-foreground">
+        <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="truncate">{statusText(battery.connected, battery.wireless, percent)}</span>
           {battery.charging ? (
             <span className="flex shrink-0 items-center gap-1 text-brand">

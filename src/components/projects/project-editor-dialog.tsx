@@ -192,7 +192,7 @@ export function ProjectEditorDialog({ project, onClose, onSave }: ProjectEditorD
               <FolderOpen data-icon="inline-start" />
               <span className="truncate">{path || "选择文件夹（可选）"}</span>
             </Button>
-            <p className="text-[0.7rem] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               留空也可以：命令各自选目录即可。填写后会用于「打开目录」，也是命令没单独选目录时的默认工作目录。
             </p>
           </div>
@@ -307,7 +307,7 @@ export function ProjectEditorDialog({ project, onClose, onSave }: ProjectEditorD
                       rows={1}
                       placeholder={"环境变量（可选）：KEY=VALUE，每行一条"}
                       aria-label="环境变量"
-                      className="min-h-0 resize-y font-mono text-[11px] leading-relaxed"
+                      className="min-h-0 resize-y font-mono text-xs leading-relaxed"
                       onChange={(event) => updateCommand(index, { env: event.target.value })}
                     />
                   </div>
@@ -315,7 +315,7 @@ export function ProjectEditorDialog({ project, onClose, onSave }: ProjectEditorD
               </div>
             )}
 
-            <p className="text-[0.7rem] text-muted-foreground">
+            <p className="text-xs text-muted-foreground">
               命令支持多行：一行一条，在同一个会话里按顺序执行；空行和 # 开头的注释会被忽略。
             </p>
 

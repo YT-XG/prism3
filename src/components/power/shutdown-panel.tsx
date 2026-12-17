@@ -279,7 +279,7 @@ export function ShutdownPanel() {
                           <span className="font-heading text-lg leading-none tabular-nums">
                             {preset.minutes}
                           </span>
-                          <span className="text-[0.6rem] text-muted-foreground">分钟</span>
+                          <span className="text-xs text-muted-foreground">分钟</span>
                         </button>
                       ))}
                     </div>
@@ -379,7 +379,7 @@ export function ShutdownPanel() {
                                 : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground",
                             )}
                           >
-                            <span className="text-[0.6rem] opacity-70">周</span>
+                            <span className="text-xs opacity-70">周</span>
                             <span className="text-sm font-medium leading-none">{day.label}</span>
                           </button>
                         );
@@ -458,14 +458,14 @@ function CountdownRing({
       </svg>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center gap-1">
-        <span className="text-[0.6rem] uppercase tracking-wider text-muted-foreground">
+        <span className="text-xs uppercase tracking-wider text-muted-foreground">
           {daily ? "距下次关机" : "距关机"}
         </span>
         <span className="font-mono text-2xl font-semibold leading-none tabular-nums">
           {remainingSecs != null ? formatRemaining(remainingSecs) : "--:--"}
         </span>
         {deadlineSecs != null && (
-          <span className="text-[0.6rem] tabular-nums text-muted-foreground">
+          <span className="text-xs tabular-nums text-muted-foreground">
             {formatDeadline(deadlineSecs)}
           </span>
         )}

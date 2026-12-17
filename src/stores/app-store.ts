@@ -1,8 +1,7 @@
 import { create } from "zustand";
 
+import { APPS, CUSTOM_PREFIX } from "@/lib/apps";
 import { ipc, type AppConfig } from "@/lib/ipc";
-
-import { useWindowStore } from "./window-store";
 
 export type AppView =
   | "home"
@@ -17,27 +16,61 @@ export type AppView =
   | "work"
   | "shutdown";
 
+/** 当前页面：内置视图 id，或自建应用的 `custom:<id>`。 */
+export type ActiveView = AppView | `${typeof CUSTOM_PREFIX}${string}`;
+
+const VIEW_STORAGE_KEY = "prism3:active-view";
+const BUILTIN_IDS = new Set<string>(APPS.map((app) => app.id));
+
+function readStoredView(): ActiveView {
+  try {
+    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
+    if (
+      stored &&
+      (BUILTIN_IDS.has(stored) || stored.startsWith(CUSTOM_PREFIX)) &&
+      stored.length > CUSTOM_PREFIX.length
+    ) {
+      return stored as ActiveView;
+    }
+  } catch {
+    // localStorage 不可用时按默认首页走，不影响启动。
+  }
+  return "home";
+}
+
+function persistView(view: ActiveView) {
+  try {
+    window.localStorage.setItem(VIEW_STORAGE_KEY, view);
+  } catch {
+    // 忽略：下次启动回默认首页。
+  }
+}
+
 interface AppState {
   config: AppConfig | null;
   loading: boolean;
-  activeView: AppView;
+  activeView: ActiveView;
+  /** 命令面板（Ctrl+K）是否打开。 */
+  paletteOpen: boolean;
   /**
-   * 待打开的速记 id：全局搜索 / 首页卡片 / 快捷小窗「打开某条笔记」时先落这里，
-   * 速记页挂载后 consume 一次（`AppShell` 按视图分支渲染，速记页离开即卸载）。
+   * 待打开的速记 id：全局搜索 / 工作台卡片 时先落这里，
+   * 速记页挂载后 consume 一次。
    */
   pendingNoteId: number | null;
   /**
-   * 待打开的项目运行记录：首页项目卡点「查看输出」时先落这里，
+   * 待打开的项目运行记录：工作台项目卡点「查看输出」时先落这里，
    * 项目页挂载后 consume 一次（选中对应项目并展开控制台）。
    */
   pendingProjectRun: { projectId: string; runId: string | null } | null;
-  /** 「创建应用」对话框是否打开（外壳只挂一份，图标坞 / 开始菜单都往这里发）。 */
+  /** 「创建应用」对话框是否打开（外壳只挂一份）。 */
   customAppDialogOpen: boolean;
   /** 正在编辑的自建应用 id；null = 新建。 */
   editingCustomAppId: string | null;
   openCustomAppDialog: (id?: string | null) => void;
   closeCustomAppDialog: () => void;
-  setActiveView: (view: AppView) => void;
+  setActiveView: (view: ActiveView) => void;
+  setPaletteOpen: (open: boolean) => void;
+  togglePalette: () => void;
   /** 切到速记页并请求打开某条笔记。 */
   openNote: (id: number) => void;
   /** 取走待打开笔记 id（命中即清空，避免重复跳转）。 */
@@ -54,7 +87,8 @@ interface AppState {
 export const useAppStore = create<AppState>((set, get) => ({
   config: null,
   loading: true,
-  activeView: "home",
+  activeView: readStoredView(),
+  paletteOpen: false,
   pendingNoteId: null,
   pendingProjectRun: null,
   customAppDialogOpen: false,
@@ -68,19 +102,23 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ customAppDialogOpen: false, editingCustomAppId: null });
   },
 
-  /**
-   * 切到某个视图。桌面外壳下「切页」= 打开/聚焦那个应用的浮层窗口，
-   * 所以这里顺带调 `window-store.open`——组合窗口、首页卡片、设置页里的
-   * 跨页跳转因此都不用各自去开窗。
-   */
+  /** 切到某个视图（单窗口路由）；同时把选择写进 localStorage，重启后回到同一页。 */
   setActiveView: (view) => {
     set({ activeView: view });
-    useWindowStore.getState().open(view);
+    persistView(view);
+  },
+
+  setPaletteOpen: (open) => {
+    set({ paletteOpen: open });
+  },
+
+  togglePalette: () => {
+    set((state) => ({ paletteOpen: !state.paletteOpen }));
   },
 
   openNote: (id) => {
     set({ activeView: "notes", pendingNoteId: id });
-    useWindowStore.getState().open("notes");
+    persistView("notes");
   },
 
   consumePendingNote: () => {
@@ -91,7 +129,7 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   openProjectRun: (projectId, runId = null) => {
     set({ activeView: "projects", pendingProjectRun: { projectId, runId } });
-    useWindowStore.getState().open("projects");
+    persistView("projects");
   },
 
   consumePendingProjectRun: () => {

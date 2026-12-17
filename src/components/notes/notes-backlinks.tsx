@@ -47,7 +47,7 @@ export function NotesBacklinks({
       </span>
       {links.outgoing.length > 0 && (
         <div className="flex flex-col gap-1">
-          <span className="text-[0.65rem] text-muted-foreground">出链</span>
+          <span className="text-xs text-muted-foreground">出链</span>
           <ul className="flex flex-wrap gap-1.5">
             {links.outgoing.map((link) => (
               <li key={link.toTitle}>
@@ -71,7 +71,7 @@ export function NotesBacklinks({
       )}
       {links.incoming.length > 0 && (
         <div className="flex flex-col gap-1">
-          <span className="text-[0.65rem] text-muted-foreground">反向链接</span>
+          <span className="text-xs text-muted-foreground">反向链接</span>
           <ul className="flex flex-wrap gap-1.5">
             {links.incoming.map((link) => (
               <li key={link.fromNoteId}>

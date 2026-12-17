@@ -77,7 +77,7 @@ export function ShortcutsCard() {
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-        <span className="text-[0.65rem] text-muted-foreground tabular-nums">{version}</span>
+        <span className="text-xs text-muted-foreground tabular-nums">{version}</span>
         <HomeCardLink onClick={onUpdateClick}>{update.text}</HomeCardLink>
       </div>
     </div>

@@ -108,7 +108,7 @@ export function ClipboardCard() {
                       />
                     )}
                   </span>
-                  <span className="block text-[0.65rem] text-muted-foreground">
+                  <span className="block text-xs text-muted-foreground">
                     {entry.kind === "image" &&
                       `${entry.imageWidth ?? 0}×${entry.imageHeight ?? 0} · `}
                     {formatTimeAgo(entry.createdAt)}
@@ -131,7 +131,7 @@ export function ClipboardCard() {
       )}
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-        <span className="truncate text-[0.65rem] text-muted-foreground">
+        <span className="truncate text-xs text-muted-foreground">
           {enabled
             ? `${state?.count ?? 0} 条${state?.pinnedCount ? ` · 收藏 ${state.pinnedCount}` : ""}`
             : "未启用"}

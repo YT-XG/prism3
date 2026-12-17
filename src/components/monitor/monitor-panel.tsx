@@ -187,7 +187,7 @@ export function MonitorPanel() {
                     </span>
                     {item.memory > 0 && (
                       <div className="flex items-center gap-2">
-                        <span className="shrink-0 text-[0.65rem] tabular-nums text-muted-foreground">
+                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
                           {used > 0
                             ? `${formatBytes(used)} / ${formatBytes(item.memory)}`
                             : `${formatBytes(item.memory)} 显存`}
@@ -318,7 +318,7 @@ function ProcessListCard({ cpuColor }: { cpuColor: string }) {
                     {process.protected && <Badge variant="outline">受保护</Badge>}
                   </div>
                   <p
-                    className="truncate text-[0.65rem] text-muted-foreground"
+                    className="truncate text-xs text-muted-foreground"
                     title={process.exe || undefined}
                   >
                     PID {process.pid}
@@ -338,7 +338,7 @@ function ProcessListCard({ cpuColor }: { cpuColor: string }) {
                   %
                 </span>
                 <span
-                  className="hidden w-16 shrink-0 truncate text-right text-[0.65rem] tabular-nums text-muted-foreground sm:block"
+                  className="hidden w-16 shrink-0 truncate text-right text-xs tabular-nums text-muted-foreground sm:block"
                   title={formatBytes(process.memory)}
                 >
                   {formatBytes(process.memory)}
@@ -399,7 +399,7 @@ function MetricCard({ title, hint, value, percent, color, series, xs, ys, max }:
             <CardTitle>{title}</CardTitle>
           </div>
           <span
-            className="max-w-[62%] truncate text-[0.65rem] tabular-nums text-muted-foreground"
+            className="max-w-[62%] truncate text-xs tabular-nums text-muted-foreground"
             title={hint}
           >
             {hint}
@@ -468,8 +468,8 @@ function Meter({
       role="presentation"
     >
       <div
-        className="meter-fill h-full rounded-full"
-        style={{ width: `${width}%`, background: color }}
+        className="meter-fill h-full w-full origin-left rounded-full"
+        style={{ transform: `scaleX(${width / 100})`, background: color }}
       />
     </div>
   );
@@ -498,7 +498,7 @@ function SpecChip({
         <Icon className="size-3.5" />
       </span>
       <div className="flex min-w-0 flex-col">
-        <span className="text-[0.6rem] uppercase tracking-wide text-muted-foreground">
+        <span className="text-xs uppercase tracking-wide text-muted-foreground">
           {label}
         </span>
         <span className="truncate text-xs font-medium" title={value}>
@@ -511,7 +511,7 @@ function SpecChip({
 
 function SectionLabel({ icon: Icon, children }: { icon: typeof Cpu; children: string }) {
   return (
-    <span className="flex items-center gap-1 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">
+    <span className="flex items-center gap-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
       <Icon className="size-3" aria-hidden="true" />
       {children}
     </span>
@@ -545,9 +545,9 @@ function MemorySlots({
           >
             <div className="relative flex h-16 w-full items-end overflow-hidden rounded-md ring-1 ring-border/60 bg-muted/40">
               <div
-                className="meter-fill w-full rounded-t-[2px]"
+                className="meter-fill h-full w-full origin-bottom rounded-t-[2px]"
                 style={{
-                  height: `${Math.max(6, fill)}%`,
+                  transform: `scaleY(${Math.max(6, fill) / 100})`,
                   background: "color-mix(in srgb, var(--brand) 72%, transparent)",
                 }}
               />
@@ -558,7 +558,7 @@ function MemorySlots({
                 <span className="w-px bg-background/60" />
               </div>
             </div>
-            <span className="text-[0.6rem] tabular-nums text-muted-foreground">
+            <span className="text-xs tabular-nums text-muted-foreground">
               {formatBytes(memory.capacity)}
             </span>
           </div>
@@ -602,8 +602,8 @@ function DiskRow({ disk }: { disk: DiskInfo }) {
       </div>
       <div className="h-2 w-full overflow-hidden rounded-full bg-muted">
         <div
-          className="meter-fill h-full rounded-full bg-primary"
-          style={{ width: `${Math.min(100, percent)}%` }}
+          className="meter-fill h-full w-full origin-left rounded-full bg-primary"
+          style={{ transform: `scaleX(${Math.min(100, percent) / 100})` }}
         />
       </div>
     </div>

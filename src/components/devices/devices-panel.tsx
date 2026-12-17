@@ -147,7 +147,7 @@ export function DevicesPanel() {
         title="设备"
         badge={
           state.watching ? (
-            <span className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
               <span className="status-breathe size-1.5 rounded-full bg-brand" />
               监听中
             </span>
@@ -223,7 +223,7 @@ export function DevicesPanel() {
           icon={Radar}
           trailing={
             controls.scanning ? (
-              <span className="flex items-center gap-1.5 text-[0.6875rem] text-muted-foreground">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Loader2 className="size-3 animate-spin" aria-hidden />
                 扫描中
               </span>
@@ -261,7 +261,7 @@ export function DevicesPanel() {
                       {candidate.known && <Badge variant="secondary">已在列表</Badge>}
                       {!candidate.supported && <Badge variant="outline">未登记</Badge>}
                     </span>
-                    <span className="truncate text-[0.6875rem] text-muted-foreground">
+                    <span className="truncate text-xs text-muted-foreground">
                       {candidate.address} · {companyIdsText(candidate.companyIds)}
                     </span>
                   </span>
@@ -468,7 +468,7 @@ function DeviceRow({
               </span>
             )}
           </span>
-          <span className="truncate text-[0.6875rem] text-muted-foreground">
+          <span className="truncate text-xs text-muted-foreground">
             {live
               ? earbudsBatterySummary(battery)
               : entry.lastConnectedAt !== null
@@ -480,7 +480,7 @@ function DeviceRow({
         {live ? (
           <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
         ) : (
-          <span className="shrink-0 text-[0.6875rem] text-muted-foreground">
+          <span className="shrink-0 text-xs text-muted-foreground">
             {phase === "ready" ? "切换" : "连接"}
           </span>
         )}
@@ -556,7 +556,7 @@ function DeviceSettings({
               {ready ? "已连接" : describePhase(state.phase)}
             </span>
           </span>
-          <span className="truncate text-[0.6875rem] text-muted-foreground">{entry.address}</span>
+          <span className="truncate text-xs text-muted-foreground">{entry.address}</span>
         </span>
 
         <div className="ml-auto flex items-center gap-1">
@@ -609,7 +609,7 @@ function DeviceSettings({
         </div>
 
         {oneBudUnavailable(state.battery) && (
-          <p className="mt-2 text-[0.6875rem] text-muted-foreground">
+          <p className="mt-2 text-xs text-muted-foreground">
             有一只耳机没有上报电量，降噪梯度可能切换不动。
           </p>
         )}
@@ -648,7 +648,7 @@ function DeviceSettings({
             </div>
 
             <div className="flex items-center justify-between px-0.5">
-              <span className="text-[0.6875rem] text-muted-foreground">自适应</span>
+              <span className="text-xs text-muted-foreground">自适应</span>
               <Switch
                 id="adaptive-anc"
                 aria-label="自适应降噪"
@@ -715,7 +715,7 @@ function SectionTitle({
   return (
     <div className="mb-2 flex items-center gap-1.5">
       <Icon className="size-3.5 text-muted-foreground" aria-hidden />
-      <span className="text-[0.6875rem] font-medium tracking-[0.1em] text-muted-foreground uppercase">
+      <span className="text-xs font-medium tracking-[0.1em] text-muted-foreground uppercase">
         {children}
       </span>
       {count !== undefined && count > 0 && (

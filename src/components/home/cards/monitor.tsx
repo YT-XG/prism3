@@ -49,12 +49,12 @@ export function MonitorCard({ enabled = true }: { enabled?: boolean } = {}) {
           </span>
         </div>
         <HomeBar percent={memPercent} warn={memPercent >= 85} />
-        <span className="text-[0.65rem] text-muted-foreground tabular-nums">
+        <span className="text-xs text-muted-foreground tabular-nums">
           {formatBytes(snapshot.memUsed)} / {formatBytes(snapshot.memTotal)}
         </span>
       </div>
 
-      <div className="mt-auto flex flex-col gap-1 text-[0.65rem] text-muted-foreground">
+      <div className="mt-auto flex flex-col gap-1 text-xs text-muted-foreground">
         <div className="flex items-center justify-between gap-2 tabular-nums">
           <span>↓ {formatRate(snapshot.netRxPerSec)}</span>
           <span>↑ {formatRate(snapshot.netTxPerSec)}</span>

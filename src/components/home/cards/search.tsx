@@ -108,7 +108,7 @@ export function SearchCard() {
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-xs font-medium">{hit.name}</span>
-                      <span className="block truncate text-[0.65rem] text-muted-foreground">
+                      <span className="block truncate text-xs text-muted-foreground">
                         {hit.parent || "—"}
                       </span>
                     </span>
@@ -121,7 +121,7 @@ export function SearchCard() {
       )}
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-        <span className="truncate text-[0.65rem] text-muted-foreground">{indexLabel}</span>
+        <span className="truncate text-xs text-muted-foreground">{indexLabel}</span>
         {enabled ? (
           <HomeCardLink onClick={() => setActiveView("search")}>搜索页</HomeCardLink>
         ) : (

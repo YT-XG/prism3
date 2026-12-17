@@ -62,7 +62,7 @@ export function ProjectsCard() {
                   title="有命令运行中"
                 />
               )}
-              <span className="ml-auto shrink-0 text-[0.65rem] text-muted-foreground">
+              <span className="ml-auto shrink-0 text-xs text-muted-foreground">
                 {project.commands.length > 0
                   ? `${project.commands.length} 个命令`
                   : "仅目录"}
@@ -126,7 +126,7 @@ export function ProjectsCard() {
       </div>
 
       <div className="mt-auto flex items-center justify-between gap-2 pt-1">
-        <span className="text-[0.65rem] text-muted-foreground tabular-nums">
+        <span className="text-xs text-muted-foreground tabular-nums">
           共 {projects.length} 个
         </span>
         <HomeCardLink onClick={() => setActiveView("projects")}>全部项目</HomeCardLink>

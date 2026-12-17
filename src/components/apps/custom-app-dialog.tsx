@@ -15,10 +15,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useCustomApps } from "@/hooks/use-app-catalog";
-import { CUSTOM_TINTS, customSize, customWindowId, pickTint, type CustomApp } from "@/lib/apps";
+import { CUSTOM_TINTS, customWindowId, pickTint, type CustomApp } from "@/lib/apps";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
-import { useWindowStore } from "@/stores/window-store";
 
 /** 常用图标：比做 emoji 选择器省事，也足够覆盖「链接 / 文档 / 工具」这几类。 */
 const EMOJI_CHOICES = ["🔗", "🌐", "📌", "📝", "📚", "📊", "🎨", "🎵", "🧩", "🛠", "💡", "🎮"];
@@ -105,7 +104,7 @@ export function CustomAppDialog() {
           : [...apps, next],
       });
       toast.success(editing ? "应用已更新" : "应用已创建", {
-        description: "图标坞与开始菜单里已经能看到了",
+        description: "已保存到侧栏的「应用」分组",
       });
       close();
     } finally {
@@ -121,7 +120,8 @@ export function CustomAppDialog() {
   };
 
   const launch = (app: CustomApp) => {
-    useWindowStore.getState().open(customWindowId(app.id), customSize(app.kind));
+    useAppStore.getState().setActiveView(customWindowId(app.id));
+    close();
   };
 
   return (
@@ -234,7 +234,7 @@ export function CustomAppDialog() {
               <div className="flex min-h-0 flex-col gap-1.5">
                 <div className="flex items-baseline justify-between">
                   <Label>已创建</Label>
-                  <span className="text-[11px] text-muted-foreground">{apps.length} 个</span>
+                  <span className="text-xs text-muted-foreground">{apps.length} 个</span>
                 </div>
                 <ul className="flex max-h-[168px] flex-col gap-1 overflow-y-auto pr-0.5">
                   {apps.map((app) => (
@@ -253,7 +253,7 @@ export function CustomAppDialog() {
                       <button
                         type="button"
                         onClick={() => launch(app)}
-                        className="min-w-0 flex-1 truncate text-left text-[11.5px] hover:underline"
+                        className="min-w-0 flex-1 truncate text-left text-xs hover:underline"
                         title={app.kind === "link" ? app.url : "打开自定义 HTML"}
                       >
                         {app.name}
@@ -315,11 +315,11 @@ export function CustomAppDialog() {
                 </span>
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{name || "应用名称"}</p>
-                  <p className="mt-1 truncate text-[11px] text-muted-foreground">
+                  <p className="mt-1 truncate text-xs text-muted-foreground">
                     {url || "保存后点图标，交给系统浏览器打开"}
                   </p>
                 </div>
-                <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
                   <ExternalLink className="size-3" aria-hidden />
                   默认在窗口内嵌打开，也可点右上角按钮交给系统浏览器
                 </p>
@@ -329,7 +329,7 @@ export function CustomAppDialog() {
             <div className="flex min-h-0 flex-col gap-2">
               <div className="flex items-baseline justify-between">
                 <Label htmlFor="custom-app-html">HTML 内容</Label>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   &lt;script&gt; 可运行 · 拿不到外壳与 IPC
                 </span>
               </div>
@@ -341,8 +341,8 @@ export function CustomAppDialog() {
                 onChange={(event) => setHtml(event.target.value)}
                 className="h-[min(46vh,420px)] min-h-[280px] resize-none rounded-xl border border-border/60 bg-[color-mix(in_srgb,var(--foreground)_4%,var(--background))] font-mono text-[12.5px] leading-[1.65]"
               />
-              <p className="text-[11px] leading-relaxed text-muted-foreground">
-                写好 HTML 就能用：cwd 里不联网也能跑；要预览可以先保存，再从图标坞点开。
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                写好 HTML 就能用：不联网也能跑；要预览可以先保存，再从侧栏「应用」分组点开。
               </p>
             </div>
           )}

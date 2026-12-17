@@ -54,7 +54,7 @@ function EmbeddedLinkView({ app }: { app: CustomApp }) {
         style={{ borderColor: "var(--window-border)" }}
       >
         <Globe className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={app.url}>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground" title={app.url}>
           {app.url}
         </span>
         <Button
@@ -86,7 +86,7 @@ function EmbeddedLinkView({ app }: { app: CustomApp }) {
             {stalled ? (
               <>
                 <p className="text-[12px] font-medium text-foreground">这个页面没能加载出来</p>
-                <p className="max-w-[40ch] text-[11px] leading-relaxed text-muted-foreground">
+                <p className="max-w-[40ch] text-xs leading-relaxed text-muted-foreground">
                   有的站点禁止被内嵌（X-Frame-Options / CSP），也可能是网络没通。
                 </p>
                 <Button size="sm" variant="outline" onClick={() => void ipc.openExternalUrl(app.url)}>
@@ -95,7 +95,7 @@ function EmbeddedLinkView({ app }: { app: CustomApp }) {
                 </Button>
               </>
             ) : (
-              <span className="text-[11px] text-muted-foreground">正在加载…</span>
+              <span className="text-xs text-muted-foreground">正在加载…</span>
             )}
           </div>
         )}
@@ -157,7 +157,7 @@ function ExternalLinkView({ app }: { app: CustomApp }) {
         </Button>
       </div>
 
-      <p className="text-[11px] text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         当前设置是「用系统浏览器打开」；在设置里关掉就会改成应用内嵌打开。
       </p>
     </div>

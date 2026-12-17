@@ -149,13 +149,11 @@ mod imp {
                             let main_app = app.clone();
                             // 窗口创建 / 显隐必须在主线程执行。
                             if let Err(err) = app.run_on_main_thread(move || {
-                                if let Err(err) = crate::hub::toggle(&main_app) {
-                                    log::warn!("切换组合窗口失败：{err}");
-                                }
+                                crate::show_main_and_palette(&main_app);
                             }) {
                                 // 投递失败 = 这一次按键被丢掉（事件循环还没起来等），必须留痕，
                                 // 否则会和「注册失败」一样，用户按了没反应而无从排查。
-                                log::warn!("投递组合窗口切换任务失败：{err}");
+                                log::warn!("投递命令面板切换任务失败：{err}");
                             }
                         }
                         WM_RELOAD => {

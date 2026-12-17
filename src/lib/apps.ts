@@ -122,7 +122,7 @@ export const APPS: AppDef[] = [
     id: "phone",
     label: "手机",
     title: "手机",
-    description: "adb 镜像与触控",
+    description: "adb 数位板与锁屏",
     icon: Smartphone,
     // 竖屏比例：镜像按手机分辨率等比缩放，窗口本身只需要比手机窄一点。
     tint: ["#7ee0a1", "#12996b"],
@@ -159,17 +159,33 @@ export function appDef(id: AppView): AppDef {
   return def;
 }
 
-/** 桌面图标坞的顺序：常用 → 系统。 */
+/**
+ * 侧栏导航分组：工作（内容生产）→ 工具（查询与设备）→ 设置。
+ * `phone` 合并进「设备」页的标签，`shutdown` 合并进「系统」页的标签，
+ * 因此不再单独占侧栏条目。
+ */
+export const SIDEBAR_GROUPS: { label: string; items: AppView[] }[] = [
+  { label: "工作", items: ["home", "notes", "clipboard", "projects", "work"] },
+  { label: "工具", items: ["search", "devices", "monitor"] },
+];
+
+/** 视图到侧栏高亮项的映射（合并页里的子标签仍高亮对应的一级入口）。 */
+export const SIDEBAR_PARENT: Partial<Record<AppView, AppView>> = {
+  phone: "devices",
+  shutdown: "monitor",
+};
+
+/** 全部内置应用的展示顺序（命令面板等共用）。 */
 export const DOCK_ORDER: AppView[] = [
   "home",
-  "search",
-  "clipboard",
   "notes",
+  "clipboard",
   "projects",
   "work",
-  "monitor",
+  "search",
   "devices",
   "phone",
+  "monitor",
   "shutdown",
   "settings",
 ];
@@ -186,7 +202,8 @@ export type { CustomApp } from "@/lib/ipc";
 /** 自建窗口 id 的前缀：`AppView` 是固定联合类型，自建应用只能用字符串 id。 */
 export const CUSTOM_PREFIX = "custom:";
 
-export const customWindowId = (id: string) => `${CUSTOM_PREFIX}${id}`;
+export const customWindowId = (id: string): `${typeof CUSTOM_PREFIX}${string}` =>
+  `${CUSTOM_PREFIX}${id}`;
 export const isCustomWindowId = (id: string) => id.startsWith(CUSTOM_PREFIX);
 export const customIdOf = (windowId: string) => windowId.slice(CUSTOM_PREFIX.length);
 

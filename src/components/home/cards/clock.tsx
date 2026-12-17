@@ -65,7 +65,7 @@ export function ClockCard() {
 
       <div className="flex flex-col gap-1.5">
         <HomeBar percent={dayPercent} />
-        <div className="flex items-center justify-between text-[0.65rem] text-muted-foreground">
+        <div className="flex items-center justify-between text-xs text-muted-foreground">
           <span>今天已过 {Math.round(dayPercent)}%</span>
           <span className="tabular-nums">{offsetText}</span>
         </div>

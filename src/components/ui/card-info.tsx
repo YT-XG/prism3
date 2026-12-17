@@ -45,7 +45,7 @@ export function CardTitleWithHint({
                 side="bottom"
                 align="start"
                 sideOffset={6}
-                className="max-w-[19rem] rounded-lg text-[0.6875rem] leading-relaxed"
+                className="max-w-[19rem] rounded-lg text-xs leading-relaxed"
               >
                 {hint}
               </TooltipContent>

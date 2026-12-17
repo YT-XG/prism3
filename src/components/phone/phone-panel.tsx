@@ -303,7 +303,7 @@ export function PhonePanel() {
               className="group flex w-[74px] shrink-0 flex-col items-center gap-1 rounded-2xl bg-brand px-2 py-2.5 text-primary-foreground shadow-sm transition-transform hover:brightness-110 active:scale-[0.97] disabled:opacity-50"
             >
               <Lock className="size-5" aria-hidden />
-              <span className="text-[0.65rem] leading-none">锁屏</span>
+              <span className="text-xs leading-none">锁屏</span>
             </button>
 
             <div className="grid flex-1 grid-cols-6 gap-1.5">
@@ -320,7 +320,7 @@ export function PhonePanel() {
                   className="flex flex-col items-center gap-1 rounded-2xl bg-muted/50 py-2.5 text-muted-foreground transition-all hover:bg-muted hover:text-foreground active:scale-[0.97] disabled:opacity-50"
                 >
                   <Icon className="size-5" aria-hidden />
-                  <span className="text-[0.65rem] leading-none">{label}</span>
+                  <span className="text-xs leading-none">{label}</span>
                 </button>
               ))}
             </div>

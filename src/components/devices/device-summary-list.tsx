@@ -56,7 +56,7 @@ export function DeviceSummaryList({
         <span className="flex size-8 items-center justify-center rounded-lg bg-muted/45 text-muted-foreground">
           <MonitorSmartphone className="size-4" aria-hidden />
         </span>
-        <p className="text-[0.6875rem] font-medium">没有已连接的设备</p>
+        <p className="text-xs font-medium">没有已连接的设备</p>
         <p className="text-[0.625rem] leading-relaxed text-muted-foreground">
           取出耳机或插上 2.4G 接收器后会自动出现在这里。
         </p>
@@ -224,7 +224,7 @@ function DeviceHeader({
       <span className="min-w-0 flex-1 truncate text-xs font-medium" title={title}>
         {name}
       </span>
-      <span className="shrink-0 text-[0.6875rem]">{trailing}</span>
+      <span className="shrink-0 text-xs">{trailing}</span>
     </div>
   );
 }

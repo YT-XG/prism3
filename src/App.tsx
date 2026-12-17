@@ -16,6 +16,9 @@ const OPEN_NOTE_EVENT = "notes:open";
 /** 组合窗口「在主窗口打开」的事件名：payload 就是要切到的视图 id。 */
 const NAVIGATE_MAIN_EVENT = "main:navigate";
 
+/** 全局快捷键（Rust 侧）唤起主窗口后要求切换命令面板。 */
+const TOGGLE_PALETTE_EVENT = "palette:toggle";
+
 function App() {
   useConfig();
   // 启动 3s 后的静默检查发生在设置页还没打开的时候，所以更新提示挂在全局。
@@ -50,6 +53,22 @@ function App() {
       if (!active || !event.payload) return;
       useAppStore.getState().setActiveView(event.payload);
       void ipc.focusMainWindow();
+    }).then((off) => {
+      if (active) unlisten = off;
+      else off();
+    });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
+
+  // 全局快捷键唤起主窗口 → 切换命令面板（替代原 hub 组合窗口）。
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    void listen(TOGGLE_PALETTE_EVENT, () => {
+      if (active) useAppStore.getState().togglePalette();
     }).then((off) => {
       if (active) unlisten = off;
       else off();

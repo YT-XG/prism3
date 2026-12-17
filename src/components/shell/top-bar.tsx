@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Copy, Minus, Moon, Square, Sun, X } from "lucide-react";
+import { Copy, Minus, Moon, Search, Square, Sun, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -8,16 +8,11 @@ import { useAppVersion } from "@/hooks/use-app-version";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
-/**
- * 桌面顶栏（34px）：唯一一块「原生窗口」的把手。
- *
- * 无边框窗口必须留一处可拖动的区域和三个窗口键，参考站的窗口没有这一层，
- * 所以这里压到最小：左侧只有品牌标记与版本，右侧只有主题与三键，
- * 整条铺在壁纸上，靠 `data-tauri-drag-region="deep"` 让空白处可拖动。
- */
-export function TopBar() {
+/** 应用顶栏（40px）：整窗唯一的原生窗口把手 + 命令面板入口。 */
+export function ShellTopBar() {
   const theme = useAppStore((state) => state.config?.theme);
   const saveConfig = useAppStore((state) => state.saveConfig);
+  const setPaletteOpen = useAppStore((state) => state.setPaletteOpen);
   const version = useAppVersion();
   const [maximized, setMaximized] = useState(false);
 
@@ -50,24 +45,37 @@ export function TopBar() {
   return (
     <header
       data-tauri-drag-region="deep"
-      className="absolute inset-x-0 top-0 z-40 flex h-[var(--topbar-h)] items-center gap-2 px-3 select-none"
+      className="relative z-30 flex h-[var(--topbar-h)] shrink-0 items-center gap-2 border-b border-border/60 bg-card/85 px-3 select-none"
     >
-      <span className="flex size-[21px] shrink-0 items-center justify-center rounded-[6px] text-brand">
-        <PrismMark className="size-[15px]" />
+      <span className="flex size-[22px] shrink-0 items-center justify-center rounded-md bg-brand-soft text-brand">
+        <PrismMark className="size-[14px]" />
       </span>
-      <span className="text-[10px] font-semibold tracking-[0.2em] text-[color:var(--dock-label)] uppercase">
-        Prism3
-      </span>
+      <span className="text-[13px] font-semibold tracking-wide text-foreground">Prism3</span>
       {version ? (
-        <span className="text-[10px] font-medium text-muted-foreground tabular-nums">v{version}</span>
+        <span className="hidden text-xs text-muted-foreground tabular-nums sm:inline">
+          v{version}
+        </span>
       ) : null}
 
-      <div className="ml-auto flex items-center gap-0.5">
+      <button
+        type="button"
+        onClick={() => setPaletteOpen(true)}
+        className="mx-auto flex h-8 w-full max-w-[440px] items-center gap-2 rounded-lg border border-border/70 bg-background/60 px-3 text-left text-[13px] text-muted-foreground transition-colors hover:border-border hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
+        aria-label="打开命令面板"
+      >
+        <Search className="size-3.5 shrink-0" aria-hidden />
+        <span className="min-w-0 flex-1 truncate">搜索页面、文件、剪贴板或命令…</span>
+        <kbd className="hidden shrink-0 rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 text-xs leading-none text-muted-foreground md:inline">
+          Ctrl K
+        </kbd>
+      </button>
+
+      <div className="flex shrink-0 items-center gap-0.5">
         <BarButton label="切换主题" onClick={toggleTheme}>
           {isDark ? <Sun className="size-3.5" /> : <Moon className="size-3.5" />}
         </BarButton>
 
-        <span className="mx-1 h-3.5 w-px bg-[color:var(--taskbar-border)]" aria-hidden />
+        <span className="mx-1 h-3.5 w-px bg-border" aria-hidden />
 
         <BarButton label="最小化" onClick={() => void appWindow.minimize()}>
           <Minus className="size-3.5" />
@@ -104,9 +112,9 @@ function BarButton({
       title={label}
       onClick={onClick}
       className={cn(
-        "flex size-6 items-center justify-center rounded-md text-muted-foreground transition-colors",
-        "hover:bg-black/6 hover:text-foreground dark:hover:bg-white/10",
-        danger && "hover:bg-[#e81123] hover:text-white dark:hover:bg-[#e81123]",
+        "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors",
+        "hover:bg-muted hover:text-foreground",
+        danger && "hover:bg-[#e81123] hover:text-white",
       )}
     >
       {children}

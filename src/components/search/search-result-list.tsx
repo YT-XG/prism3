@@ -122,14 +122,14 @@ function SearchResultRow({
         <div
           className={cn(
             "truncate text-muted-foreground",
-            compact ? "text-[11px]" : "text-xs",
+            compact ? "text-xs" : "text-xs",
           )}
         >
           {shortenPath(hit.parent, PARENT_WIDTH[variant])}
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 text-[11px] text-muted-foreground tabular-nums">
+      <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
         {!compact && !hit.isDir && <span>{formatBytes(hit.size)}</span>}
         <span>{formatTimeAgo(hit.modifiedSecs)}</span>
       </div>

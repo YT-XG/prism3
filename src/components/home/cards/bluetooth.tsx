@@ -59,7 +59,7 @@ export function BluetoothCard() {
           )}
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{name || "未连接耳机"}</p>
-            <p className="truncate text-[0.65rem] text-muted-foreground">
+            <p className="truncate text-xs text-muted-foreground">
               {ready
                 ? state.address ?? "已连接"
                 : `${phaseLabel}${state.watching ? " · 正在监听" : ""}`}
@@ -102,13 +102,13 @@ export function BluetoothCard() {
       )}
 
       {ready && budHint && (
-        <p className="text-[0.65rem] text-muted-foreground">
+        <p className="text-xs text-muted-foreground">
           有一只耳机没有上报电量；只有一只在线时，降噪梯度可能切换不动。
         </p>
       )}
 
       {state.error && (
-        <p className="text-[0.65rem] leading-relaxed text-destructive">{state.error}</p>
+        <p className="text-xs leading-relaxed text-destructive">{state.error}</p>
       )}
 
       {!ready && state.activeAddress && (
@@ -119,7 +119,7 @@ export function BluetoothCard() {
       )}
 
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-border/50 pt-2">
-        <span className="truncate text-[0.65rem] text-muted-foreground">
+        <span className="truncate text-xs text-muted-foreground">
           {state.autoConnect ? "开仓自动连接已开启" : "开仓自动连接未开启"}
         </span>
         <HomeCardLink onClick={() => setActiveView("devices")}>设备页</HomeCardLink>
@@ -139,10 +139,10 @@ function BatteryCell({
 }) {
   return (
     <div className="rounded-md bg-muted/50 px-2 py-1.5 text-center">
-      <p className="text-[0.6rem] text-muted-foreground">{label}</p>
+      <p className="text-xs text-muted-foreground">{label}</p>
       <p className="text-xs font-semibold tabular-nums">
         {value === null ? "—" : `${value}%`}
-        {charging ? <span className="ml-0.5 text-[0.6rem] text-brand">⚡</span> : null}
+        {charging ? <span className="ml-0.5 text-xs text-brand">⚡</span> : null}
       </p>
     </div>
   );

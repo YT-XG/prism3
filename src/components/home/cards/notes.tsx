@@ -42,23 +42,23 @@ export function NotesCard() {
         <div className="grid grid-cols-2 gap-2">
           <div className="flex flex-col rounded-lg bg-muted/50 px-2.5 py-2">
             <span className="font-heading text-lg font-semibold tabular-nums">{notes.length}</span>
-            <span className="text-[0.65rem] text-muted-foreground">笔记</span>
+            <span className="text-xs text-muted-foreground">笔记</span>
           </div>
           <div className="flex flex-col rounded-lg bg-muted/50 px-2.5 py-2">
             <span className="font-heading text-lg font-semibold tabular-nums">{tags.length}</span>
-            <span className="text-[0.65rem] text-muted-foreground">标签</span>
+            <span className="text-xs text-muted-foreground">标签</span>
           </div>
         </div>
       )}
 
       {latest && (
         <div className="min-h-0 flex-1 rounded-lg bg-muted/50 p-2.5">
-          <span className="text-[0.65rem] text-muted-foreground">最近编辑</span>
+          <span className="text-xs text-muted-foreground">最近编辑</span>
           <p className="truncate text-xs font-medium">{latest.title || "无标题笔记"}</p>
-          <p className="truncate text-[0.65rem] text-muted-foreground">
+          <p className="truncate text-xs text-muted-foreground">
             {markdownPlainText(latest.content, 40) || "空白笔记"}
           </p>
-          <span className="text-[0.65rem] text-muted-foreground">
+          <span className="text-xs text-muted-foreground">
             {formatTimeAgo(latest.updatedAt)}
           </span>
         </div>
