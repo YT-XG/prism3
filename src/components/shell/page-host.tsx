@@ -41,7 +41,7 @@ function PageFallback() {
   );
 }
 
-function FullHeight({ children, maxWidth = "1360px" }: { children: React.ReactNode; maxWidth?: string }) {
+function FullHeight({ children, maxWidth = "1200px" }: { children: React.ReactNode; maxWidth?: string }) {
   return (
     <div
       className="mx-auto flex h-full min-h-0 w-full flex-col px-6 pb-6"

@@ -40,9 +40,9 @@ export interface AppDef {
 export const APPS: AppDef[] = [
   {
     id: "home",
-    label: "首页",
-    title: "首页",
-    description: "可拖拽的模块网格",
+    label: "工作台",
+    title: "工作台",
+    description: "今日概览与常用入口",
     icon: House,
     tint: ["#5b9bff", "#187aff"],
     size: { w: 1120, h: 720 },
@@ -143,7 +143,7 @@ export const APPS: AppDef[] = [
     id: "settings",
     label: "设置",
     title: "设置",
-    description: "外观、窗口与数据",
+    description: "外观、行为与模块",
     icon: Settings,
     tint: ["#94a3b8", "#5b6675"],
     size: { w: 960, h: 700 },

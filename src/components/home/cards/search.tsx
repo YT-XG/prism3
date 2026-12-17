@@ -77,7 +77,7 @@ export function SearchCard() {
           开启后会在后台为常用目录建立文件名索引，不联网、不读取文件内容。
         </HomeCardHint>
       ) : (
-        <div className="min-h-0 flex-1">
+        <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
           {hits.length === 0 ? (
             <HomeCardHint>
               {searching
