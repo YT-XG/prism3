@@ -193,16 +193,29 @@ export function SettingsPanel() {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <Tabs value={section} onValueChange={(value) => setSection(value as SettingsSection)}>
-        <TabsList>
-          {SETTINGS_SECTIONS.map((item) => (
-            <TabsTrigger key={item.value} value={item.value}>
-              {item.label}
-            </TabsTrigger>
-          ))}
-        </TabsList>
-      </Tabs>
+    <div
+      className={cn(
+        "grid gap-4",
+        section === "appearance" || section === "data"
+          ? "grid-cols-1"
+          : "items-start lg:grid-cols-2",
+      )}
+    >
+      <div
+        className={cn(
+          section === "appearance" || section === "data" ? "" : "lg:col-span-2",
+        )}
+      >
+        <Tabs value={section} onValueChange={(value) => setSection(value as SettingsSection)}>
+          <TabsList>
+            {SETTINGS_SECTIONS.map((item) => (
+              <TabsTrigger key={item.value} value={item.value}>
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      </div>
 
       <Card className={cn(section !== "appearance" && "hidden")}>
         <CardHeader>
@@ -789,7 +802,7 @@ function ShortcutRecorder({
         const shortcut = shortcutFromEvent(event);
         if (shortcut) finish(shortcut);
       }}
-      className="h-8 w-52 font-mono text-xs"
+      className="h-8 w-44 font-mono text-xs"
     />
   );
 }

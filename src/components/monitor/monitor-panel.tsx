@@ -389,22 +389,20 @@ function MetricCard({ title, hint, value, percent, color, series, xs, ys, max }:
   return (
     <Card>
       <CardHeader>
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-1.5">
-            <span
-              className="size-2 shrink-0 rounded-full"
-              style={{ background: color }}
-              aria-hidden="true"
-            />
-            <CardTitle>{title}</CardTitle>
-          </div>
+        <div className="flex min-w-0 items-center gap-1.5">
           <span
-            className="max-w-[62%] truncate text-xs tabular-nums text-muted-foreground"
-            title={hint}
-          >
-            {hint}
-          </span>
+            className="size-2 shrink-0 rounded-full"
+            style={{ background: color }}
+            aria-hidden="true"
+          />
+          <CardTitle>{title}</CardTitle>
         </div>
+        <span
+          className="block min-w-0 truncate text-xs tabular-nums text-muted-foreground"
+          title={hint}
+        >
+          {hint}
+        </span>
       </CardHeader>
       <CardContent className="flex flex-col gap-2">
         <span className="font-heading text-2xl font-medium tabular-nums">{value}</span>

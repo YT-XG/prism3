@@ -1,7 +1,6 @@
 import { MonitorPanel } from "@/components/monitor/monitor-panel";
 import { ShutdownPanel } from "@/components/power/shutdown-panel";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
 /** 系统页：把「系统监控」与「定时关机」合并成两个标签，顶部导航只占一个入口。 */
@@ -25,7 +24,7 @@ export function SystemHub() {
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto pb-2">
-        <div className={cn("w-full", tab === "shutdown" && "max-w-3xl")}>
+        <div className="w-full">
           {tab === "shutdown" ? <ShutdownPanel /> : <MonitorPanel />}
         </div>
       </div>
