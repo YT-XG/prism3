@@ -5,12 +5,9 @@ description = "Prism3 desktop application"
 authors = ["you"]
 edition = "2021"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "prism3_lib"
 crate-type = ["rlib"]
 
@@ -21,43 +18,31 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-opener = "2"
 tauri-plugin-log = "2"
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
 tauri-plugin-window-state = "2"
 tauri-plugin-single-instance = "2"
-# 开机自启：只在 Rust 侧调用（见 autostart.rs），不给前端开 JS 权限，
-# 因此 capabilities 无需改动。
+# 开机自启：只在 Rust 侧调用（见 autostart.rs），不给前端开 JS 权限。
 tauri-plugin-autostart = "2"
-# 系统通知：只在 Rust 侧使用（监控阈值告警），不给前端开通知权限。
-tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-sysinfo = { version = "0.39", default-features = false, features = ["system", "disk", "network"] }
 thiserror = "2"
 log = "0.4"
-# 蓝牙 LE（StarRing Ultra 耳机）：跨平台 BLE 客户端。会话线程自带 current-thread 运行时，
-# 因此 tokio 只需 rt/sync/time/macros，不需要 net / 多线程调度器；tokio-stream 只用来
-# 轮询 btleplug 的通知流（`StreamExt::next`），uuid 用来表达特征 UUID 常量。
-# 三者都落在 btleplug 已有的依赖上，不引入新的 crate。
+
+# 蓝牙 LE（StarRing Ultra 耳机）：跨平台 BLE 客户端。
+# 会话线程自带 current-thread 运行时，因此 tokio 只需 rt/sync/time/macros。
 btleplug = "0.13.5"
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 tokio-stream = "0.1"
 uuid = "1"
-# 剪贴板历史：`arboard` 读写系统剪贴板（文本 + 图片）；`image` 负责图片的 PNG 编解码与
-# 缩略图（arboard 的 `image-data` 默认特性本来就会引入 `image`，这里直接用，不额外增重）。
+
+# 剪贴板历史：`arboard` 读写系统剪贴板的文本；`image` 负责图片的 PNG 编解码与缩略图。
 arboard = "3.7"
 image = "0.25"
 
-# 统一存储（见 db.rs）：速记（笔记正文 + 元数据）与剪贴板历史都进这一个 SQLite 库。
-# `bundled` = 自带 SQLite C 源码（MSVC 下经 cc → cl.exe 本地编译，不依赖系统 sqlite3.dll，
-# NSIS 打包干净）；`backup` 与 x-hub 对齐版本特性。
+# 统一存储（见 db.rs）：剪贴板历史进 SQLite（bundled = 自带 SQLite C 源码）。
 rusqlite = { version = "0.37", features = ["bundled", "backup"] }
-# 笔记图片导入：前端传 base64，后端解码落盘（现有 clipboard.rs 只手写了编码侧）。
-base64 = "0.22"
 
 # 自动更新（见 updater.rs）：阻塞式 HTTP 下载安装包，Windows 上 native-tls 走系统
-# schannel（不引入 OpenSSL；也不启用 reqwest 默认的 rustls/aws-lc-rs，避免 NASM/CMake）。
-# `sha2` 校验安装包，`semver` 比较版本（semver 本来就是 tauri-utils 的传递依赖）。
+# schannel；`sha2` 校验安装包，`semver` 比较版本。
 reqwest = { version = "0.13", default-features = false, features = [
     "native-tls",
     "blocking",
@@ -66,53 +51,35 @@ reqwest = { version = "0.13", default-features = false, features = [
 sha2 = "0.10"
 semver = "1"
 
-# Windows 专用：DXGI 枚举显卡（型号 + 专用显存），WMI 查询主板/整机/内存条；
-# WindowsAndMessaging 用于把窗口位置与尺寸合并成一次 SetWindowPos（见 commands.rs）；
-# DataExchange 读剪贴板序列号/格式/数据块、开合剪贴板，Memory 锁住那块 HGLOBAL
-# （剪贴板历史自己解 CF_DIB —— arboard 只认 CF_DIBV5，见 clipboard.rs 的 capture 模块），
-# Gdi 把只有 CF_BITMAP 的图片经 GetDIBits 转成像素，Input_KeyboardAndMouse 发 Ctrl+V，
-# Threading 取当前线程 id（焦点归还时的 AttachThreadInput），
-# Globalization 用 MultiByteToWideChar 按系统 ANSI 代码页解子进程输出（见 projects.rs），
-# Devices_DeviceAndDriverInstallation / HumanInterfaceDevice + Storage_FileSystem
-# 用于鼠标电量（见 mouse.rs）：SetupDi 枚举 HID 接口、HidD_SetFeature/GetFeature
-# 读写 feature report，CreateFileW 打开设备路径；
-# System_Registry 只读蓝牙设备名（见 ble.rs 的 system_device_name：手机这类广播里
-# 没有名字的设备，名字只能从 Windows 的 PnP 设备缓存 Enum\BTHLE|BTHENUM 里取）。
+# Windows 专用 API：
+# - DataExchange / Memory / Gdi / Input_KeyboardAndMouse / Threading：剪贴板采集与 Ctrl+V 注入
+# - Devices_DeviceAndDriverInstallation / HumanInterfaceDevice / Properties / Storage_FileSystem：
+#   鼠标电量（HID feature report）、多品牌无线外设电量、蓝牙通用电量（PnP 属性）
+# - System_Registry：只读蓝牙设备名（见 ble.rs 的 system_device_name）
+# - System_IO / Security：无线外设厂商命令的 OVERLAPPED 通道
+# - UI_WindowsAndMessaging / Foundation：窗口句柄与 Win32 基础类型
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
     "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_HumanInterfaceDevice",
-    # 蓝牙通用电量读的是 PnP 设备属性（{104ea319-…} pid 2，见 bluetooth_battery.rs），
-    # DEVPROPKEY / DEVPKEY_Device_FriendlyName 都在 Properties 模块里。
     "Win32_Devices_Properties",
     "Win32_Foundation",
-    "Win32_Globalization",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Gdi",
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_DataExchange",
     "Win32_System_IO",
     "Win32_System_Memory",
-    "Win32_System_Performance",
     "Win32_System_Registry",
-    "Win32_System_SystemInformation",
     "Win32_System_Threading",
-    "Win32_Security",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging",
 ] }
-wmi = "0.17"
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 [profile.release]
-# 体积优先：全量 LTO + 单 codegen unit 是安装包最小的组合（thin LTO 体积大 ~5%）。
-# 构建慢的问题不在这里抠，交给 CI 缓存复用（见 .github/workflows/warm-rust-cache.yml）。
+# 体积优先：全量 LTO + 单 codegen unit 是安装包最小的组合。
 codegen-units = 1
 lto = true
 opt-level = 3
 panic = "abort"
 strip = true
-
-
-

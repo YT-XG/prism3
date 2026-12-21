@@ -4699,15 +4699,14 @@ mod tests {
     #[test]
     fn preserve_config_keys_masks_only_the_ble_keys() {
         // 反向守卫：别把 `preserve_config_keys` 写成「整份配置换回权威值」——
-        // 主题 / 语言 / 快捷小窗 / 文件搜索都必须照 payload 生效，否则设置页就改不动了。
+        // 主题 / 语言 / 剪贴板设置都必须照 payload 生效，否则设置页就改不动了。
         let authoritative = AppConfig::default();
         let mut incoming = AppConfig {
             theme: Theme::Light,
             language: "en-US".into(),
             close_to_tray: false,
-            quick_panel: true,
-            file_search: true,
-            file_search_roots: vec!["D:\\docs".into()],
+            theme_preset: "ocean".into(),
+            clipboard_retention_days: 7,
             ..AppConfig::default()
         };
         preserve_config_keys(&mut incoming, &authoritative);
@@ -4715,8 +4714,7 @@ mod tests {
         assert_eq!(incoming.theme, Theme::Light);
         assert_eq!(incoming.language, "en-US");
         assert!(!incoming.close_to_tray);
-        assert!(incoming.quick_panel);
-        assert!(incoming.file_search);
-        assert_eq!(incoming.file_search_roots, vec!["D:\\docs".to_string()]);
+        assert_eq!(incoming.theme_preset, "ocean");
+        assert_eq!(incoming.clipboard_retention_days, 7);
     }
 }

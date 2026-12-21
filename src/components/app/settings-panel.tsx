@@ -1,28 +1,17 @@
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useState } from "react";
 
-import { listen } from "@tauri-apps/api/event";
 import { info } from "@tauri-apps/plugin-log";
-import { open } from "@tauri-apps/plugin-dialog";
 import {
-  Check,
   ClipboardList,
-  Eraser,
-  FileDown,
-  FileUp,
-  FolderSearch,
   Monitor,
   Moon,
-  NotebookPen,
-  Plus,
   RotateCcw,
   Sun,
-  TriangleAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { UpdateCard } from "@/components/app/update-card";
 import { ClipboardStatus } from "@/components/clipboard/clipboard-status";
-import { SearchIndexStatus } from "@/components/search/search-status";
 import {
   ACCENT_COLORS,
   presetGradient,
@@ -31,43 +20,28 @@ import {
   THEME_PRESETS,
 } from "@/components/theme-provider";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-} from "@/components/ui/card";
+import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClipboardState } from "@/hooks/use-clipboard-state";
-import { useFileIndexState } from "@/hooks/use-file-index-state";
-import {
-  ipc,
-  type AppConfig,
-  type HotkeyStatus,
-  type NoteEditorMode,
-  type Theme,
-} from "@/lib/ipc";
+import type { AppConfig, Theme } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
-type SettingsSection = "appearance" | "behavior" | "modules" | "data";
+type SettingsSection = "appearance" | "behavior" | "clipboard" | "data";
 
 const SETTINGS_SECTIONS: { value: SettingsSection; label: string }[] = [
   { value: "appearance", label: "外观" },
   { value: "behavior", label: "行为" },
-  { value: "modules", label: "模块" },
+  { value: "clipboard", label: "剪贴板" },
   { value: "data", label: "数据与更新" },
 ];
 
 /** 保留天数的可填范围（0 = 永久保留）。 */
 const MAX_RETENTION_DAYS = 3650;
-
-/** 快捷键注册状态变化事件名，与 Rust 侧 `hotkey.rs` 的 `STATUS_EVENT` 一致。 */
-const HOTKEY_STATUS_EVENT = "hotkey:state";
 
 const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "system", label: "跟随系统", icon: Monitor },
@@ -75,17 +49,13 @@ const themes: { value: Theme; label: string; icon: typeof Sun }[] = [
   { value: "dark", label: "深色", icon: Moon },
 ];
 
-/** 设置面板：配置读写的端到端示例。 */
+/** 设置面板：外观、窗口行为、剪贴板与自动更新。 */
 export function SettingsPanel() {
   const config = useAppStore((state) => state.config);
   const saveConfig = useAppStore((state) => state.saveConfig);
   const resetConfig = useAppStore((state) => state.resetConfig);
-  const indexState = useFileIndexState(true);
   const clipboardState = useClipboardState();
   const setActiveView = useAppStore((state) => state.setActiveView);
-  const openCustomAppDialog = useAppStore((state) => state.openCustomAppDialog);
-  const [notesFeedback, setNotesFeedback] = useState<string | null>(null);
-  const [notesBusy, setNotesBusy] = useState(false);
   const [section, setSection] = useState<SettingsSection>("appearance");
 
   if (!config) {
@@ -109,86 +79,6 @@ export function SettingsPanel() {
       toast.success("已恢复默认设置");
     } catch (cause) {
       toast.error(`恢复失败：${String(cause)}`);
-    }
-  };
-
-  const rebuildIndex = async () => {
-    try {
-      await ipc.rebuildFileIndex();
-      toast.success("已开始重建索引");
-    } catch (cause) {
-      toast.error(`重建失败：${String(cause)}`);
-    }
-  };
-
-  const exportNotes = async () => {
-    const dir = await open({ directory: true, title: "选择速记导出目录" });
-    if (typeof dir !== "string") return;
-    setNotesBusy(true);
-    setNotesFeedback("导出中…");
-    try {
-      const report = await ipc.exportNotes(dir);
-      setNotesFeedback(
-        `已导出 ${report.exported} 篇（图片 ${report.images} 张）${
-          report.failed.length ? `，${report.failed.length} 条失败` : ""
-        }`,
-      );
-    } catch (cause) {
-      setNotesFeedback(`导出失败：${String(cause)}`);
-    } finally {
-      setNotesBusy(false);
-    }
-  };
-
-  const importNotes = async () => {
-    const dir = await open({ directory: true, title: "选择速记导入目录" });
-    if (typeof dir !== "string") return;
-    setNotesBusy(true);
-    setNotesFeedback("导入中…");
-    try {
-      const report = await ipc.importNotes(dir);
-      setNotesFeedback(
-        `导入 ${report.imported} 篇，跳过 ${report.skipped}${
-          report.failed.length ? `，失败 ${report.failed.length}` : ""
-        }`,
-      );
-    } catch (cause) {
-      setNotesFeedback(`导入失败：${String(cause)}`);
-    } finally {
-      setNotesBusy(false);
-    }
-  };
-
-  const gcNoteImages = async () => {
-    setNotesBusy(true);
-    try {
-      const dry = await ipc.gcOrphanNoteImages(true);
-      if (dry.orphanFiles.length === 0) {
-        setNotesFeedback(`没有孤儿图片（共 ${dry.totalFiles} 张，均被引用）`);
-        return;
-      }
-      if (
-        !window.confirm(
-          `发现 ${dry.orphanFiles.length} 张未被任何笔记引用的图片，永久删除它们？`,
-        )
-      ) {
-        setNotesFeedback(null);
-        return;
-      }
-      const done = await ipc.gcOrphanNoteImages(false);
-      setNotesFeedback(`已清理 ${done.removed} 张孤儿图片${done.failed ? `，${done.failed} 张失败` : ""}`);
-    } catch (cause) {
-      setNotesFeedback(`清理失败：${String(cause)}`);
-    } finally {
-      setNotesBusy(false);
-    }
-  };
-
-  const cancelIndex = async () => {
-    try {
-      await ipc.cancelFileIndex();
-    } catch (cause) {
-      toast.error(`取消失败：${String(cause)}`);
     }
   };
 
@@ -223,7 +113,9 @@ export function SettingsPanel() {
             title="外观"
             hint="三轴可调：模式（亮 / 暗 / 跟随系统）、配色（背景与玻璃染色）、强调色（按钮、焦点环与选中态）。右边的模型就是当前三轴的实际效果。"
             action={
-              <ThemeMock key={`${resolvePreset(config.themePreset)}:${resolveAccent(config.accentColor)}`} />
+              <ThemeMock
+                key={`${resolvePreset(config.themePreset)}:${resolveAccent(config.accentColor)}`}
+              />
             }
           />
         </CardHeader>
@@ -326,6 +218,7 @@ export function SettingsPanel() {
           </div>
         </CardContent>
       </Card>
+
       <Card className={cn(section !== "behavior" && "hidden")}>
         <CardHeader>
           <CardTitleWithHint
@@ -354,99 +247,11 @@ export function SettingsPanel() {
         </CardContent>
       </Card>
 
-      <Card className={cn(section !== "behavior" && "hidden")}>
-        <CardHeader>
-          <CardTitleWithHint
-            title="命令面板"
-            hint="全局快捷键会唤起主窗口并打开命令面板（Ctrl+K 同样可用）：统一搜索页面、文件、剪贴板、速记、项目命令与全局动作。"
-          />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <Label htmlFor="hub-shortcut">唤起快捷键</Label>
-              <span className="text-xs text-muted-foreground">
-                点击输入框后按下组合键即可录制；Backspace 清除（清除后不再注册）。
-              </span>
-            </div>
-            <ShortcutRecorder
-              id="hub-shortcut"
-              value={config.hubShortcut}
-              onCommit={(next) => void apply({ hubShortcut: next })}
-            />
-          </div>
-          <HotkeyStatusLine />
-        </CardContent>
-      </Card>
-
-      <Card className={cn(section !== "modules" && "hidden")}>
-        <CardHeader>
-          <CardTitleWithHint
-            title="文件搜索"
-            hint="为常用目录建立文件名索引，实现本机毫秒级搜索；不联网、不读取文件内容，索引 6 小时内复用，过期才重扫。索引范围在「搜索」页里调整。"
-          />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="file-search">启用本地文件搜索</Label>
-            <Switch
-              id="file-search"
-              checked={config.fileSearch}
-              onCheckedChange={(checked) => void apply({ fileSearch: checked })}
-            />
-          </div>
-
-          <SearchIndexStatus
-            state={indexState}
-            onRebuild={() => void rebuildIndex()}
-            onCancel={() => void cancelIndex()}
-          />
-
-          {config.fileSearch && (
-            <div>
-              <Button variant="outline" size="sm" onClick={() => setActiveView("search")}>
-                <FolderSearch data-icon="inline-start" />
-                管理索引范围
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card className={cn(section !== "modules" && "hidden")}>
-        <CardHeader>
-          <CardTitleWithHint
-            title="创建应用"
-            hint="自建应用的「链接」类型默认在窗口内嵌打开，不跳浏览器。少数站点禁止被内嵌（响应头带 X-Frame-Options / CSP frame-ancestors），那种页面会一片空白 —— 用窗口工具栏的「在系统浏览器中打开」，或在这里统一切回浏览器。"
-          />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="custom-app-external">用系统浏览器打开链接型应用</Label>
-              <span className="text-xs text-muted-foreground">关闭（默认）时在应用窗口内嵌打开。</span>
-            </div>
-            <Switch
-              id="custom-app-external"
-              checked={config.customAppOpenExternal}
-              onCheckedChange={(checked) => void apply({ customAppOpenExternal: checked })}
-            />
-          </div>
-
-          <div>
-            <Button variant="outline" size="sm" onClick={() => openCustomAppDialog()}>
-              <Plus data-icon="inline-start" />
-              创建应用
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-
-      <Card className={cn(section !== "modules" && "hidden")}>
+      <Card className={cn(section !== "clipboard" && "hidden")}>
         <CardHeader>
           <CardTitleWithHint
             title="剪贴板历史"
-            hint="记录复制过的文本与图片，点击一条记录即可回到上一个窗口并粘贴；数据只保存在本机，不联网。收藏的记录不会被自动清理（按保留天数裁剪、清空历史都不会删，只有手动删除那一才会移除）。"
+            hint="记录复制过的文本与图片，点击一条记录即可回到上一个窗口并粘贴；数据只保存在本机，不联网。收藏的记录不会被自动清理（按保留天数裁剪、清空历史都不会删，只有手动删除那一条才会移除）。"
           />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
@@ -509,79 +314,15 @@ export function SettingsPanel() {
         </CardContent>
       </Card>
 
-      <Card className={cn(section !== "modules" && "hidden")}>
-        <CardHeader>
-          <CardTitleWithHint
-            title="速记"
-            hint="文件夹、标签、回收站与双链的笔记系统；正文以 Markdown 保存，可整库导出为 .md 文件（含图片）。完整列表与编辑在「速记」页。"
-          />
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
-              <Label>编辑器模式</Label>
-              <span className="text-xs text-muted-foreground">
-                实时预览 / 仅预览 / 源码 / 分屏。
-              </span>
-            </div>
-            <Tabs
-              value={config.noteEditorMode}
-              onValueChange={(value) => void apply({ noteEditorMode: value as NoteEditorMode })}
-            >
-              <TabsList>
-                <TabsTrigger value="wysiwyg">实时</TabsTrigger>
-                <TabsTrigger value="preview">预览</TabsTrigger>
-                <TabsTrigger value="source">源码</TabsTrigger>
-                <TabsTrigger value="split">分屏</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="notes-retention">回收站保留天数</Label>
-              <span className="text-xs text-muted-foreground">
-                到期自动清理回收站；填 0 表示永久保留。
-              </span>
-            </div>
-            <RetentionInput
-              id="notes-retention"
-              value={config.noteTrashRetentionDays}
-              onCommit={(days) => void apply({ noteTrashRetentionDays: days })}
-            />
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" disabled={notesBusy} onClick={() => void exportNotes()}>
-              <FileDown data-icon="inline-start" />
-              导出为 .md
-            </Button>
-            <Button variant="outline" size="sm" disabled={notesBusy} onClick={() => void importNotes()}>
-              <FileUp data-icon="inline-start" />
-              从 .md 导入
-            </Button>
-            <Button variant="outline" size="sm" disabled={notesBusy} onClick={() => void gcNoteImages()}>
-              <Eraser data-icon="inline-start" />
-              清理孤儿图片
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => setActiveView("notes")}>
-              <NotebookPen data-icon="inline-start" />
-              打开速记页
-            </Button>
-          </div>
-
-          {notesFeedback && (
-            <p className="break-words text-xs text-muted-foreground">{notesFeedback}</p>
-          )}
-        </CardContent>
-      </Card>
-
       <div className={cn("flex flex-col gap-4", section !== "data" && "hidden")}>
         <UpdateCard />
 
         <Card>
           <CardHeader>
-            <CardTitleWithHint title="重置" hint="把全部设置恢复为默认值；不会删除剪贴板、速记、项目等已有数据。" />
+            <CardTitleWithHint
+              title="重置"
+              hint="把全部设置恢复为默认值；不会删除剪贴板历史、已记住的耳机等已有数据。"
+            />
           </CardHeader>
           <CardFooter>
             <Button variant="outline" onClick={() => void restoreDefaults()}>
@@ -604,12 +345,9 @@ export function SettingsPanel() {
 function RetentionInput({
   value,
   onCommit,
-  id = "clipboard-retention",
 }: {
   value: number;
   onCommit: (days: number) => void;
-  /** 输入框 id（剪贴板与速记两处复用，避免重复 id）。 */
-  id?: string;
 }) {
   const [draft, setDraft] = useState(String(value));
 
@@ -627,7 +365,7 @@ function RetentionInput({
 
   return (
     <Input
-      id={id}
+      id="clipboard-retention"
       type="number"
       min={0}
       max={MAX_RETENTION_DAYS}
@@ -645,172 +383,8 @@ function RetentionInput({
   );
 }
 
-
-/** 录制的命名键：与 Rust 侧 `hotkey.rs` 的解析表保持一致。 */
-const NAMED_KEYS: Record<string, string> = {
-  " ": "Space",
-  Spacebar: "Space",
-  Enter: "Enter",
-  Tab: "Tab",
-  ArrowUp: "Up",
-  ArrowDown: "Down",
-  ArrowLeft: "Left",
-  ArrowRight: "Right",
-  Home: "Home",
-  End: "End",
-  PageUp: "PageUp",
-  PageDown: "PageDown",
-  Insert: "Insert",
-  Delete: "Delete",
-};
-
-function normalizeShortcutKey(key: string): string | null {
-  if (key.length === 1 && /[a-z0-9]/i.test(key)) return key.toUpperCase();
-  if (/^f\d{1,2}$/i.test(key)) return key.toUpperCase();
-  return NAMED_KEYS[key] ?? null;
-}
-
-/** 把一次按键转换成 `Ctrl+Shift+C`；只按住修饰键时返回 null（继续等待）。 */
-function shortcutFromEvent(event: KeyboardEvent<HTMLInputElement>): string | null {
-  const modifiers: string[] = [];
-  if (event.ctrlKey) modifiers.push("Ctrl");
-  if (event.altKey) modifiers.push("Alt");
-  if (event.shiftKey) modifiers.push("Shift");
-  if (event.metaKey) modifiers.push("Win");
-  // 必须带修饰键，避免注册一个单键全局快捷键把正常输入抢走。
-  if (modifiers.length === 0) return null;
-
-  const key = normalizeShortcutKey(event.key);
-  return key ? [...modifiers, key].join("+") : null;
-}
-
-/**
- * 快捷键「到底有没有生效」的状态行。
- *
- * 全局快捷键是系统级资源：注册失败（被别的程序占用、或上一次进程还没退干净）时
- * 本会话一直不生效，而界面以前完全没有反馈——用户只会觉得「按了没反应」。
- * 后端注册失败后会在启动期重试几次，状态变化通过 `hotkey:state` 推过来。
- */
-function HotkeyStatusLine() {
-  const [status, setStatus] = useState<HotkeyStatus | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-
-    void listen<HotkeyStatus>(HOTKEY_STATUS_EVENT, (event) => {
-      if (active) setStatus(event.payload);
-    })
-      .then((off) => {
-        if (active) unlisten = off;
-        else off();
-      })
-      .catch(() => {
-        // 订不到事件不影响兜底拉取，下面还会主动读一次。
-      });
-
-    // 事件不缓存：打开设置页时先拉一次当前状态。
-    void ipc
-      .getHotkeyState()
-      .then((next) => {
-        if (active) setStatus(next);
-      })
-      .catch(() => {
-        // 读不到就不显示这一行，不影响其它设置项。
-      });
-
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
-
-  if (!status) return null;
-
-  if (!status.shortcut) {
-    return <p className="text-xs text-muted-foreground">未注册全局快捷键（已清除）。</p>;
-  }
-
-  if (status.registered) {
-    return (
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Check className="size-3 shrink-0 text-brand" aria-hidden />
-        {status.shortcut} 已生效
-      </p>
-    );
-  }
-
-  return (
-    <p className="flex items-start gap-1.5 text-xs text-destructive">
-      <TriangleAlert className="mt-0.5 size-3 shrink-0" aria-hidden />
-      <span>
-        {status.shortcut} 未生效：{status.error ?? "注册失败"}。
-        多半是这个组合键被别的程序占用了，换一个试试。
-      </span>
-    </p>
-  );
-}
-
-/** 全局快捷键录制框：聚焦即进入录制，按 Backspace 清除（空串 = 不注册）。 */
-function ShortcutRecorder({
-  id,
-  value,
-  onCommit,
-}: {
-  id: string;
-  value: string;
-  onCommit: (next: string) => void;
-}) {
-  const [recording, setRecording] = useState(false);
-  const [draft, setDraft] = useState(value);
-
-  useEffect(() => setDraft(value), [value]);
-
-  const finish = (next: string) => {
-    setRecording(false);
-    setDraft(next);
-    if (next !== value) onCommit(next);
-  };
-
-  return (
-    <Input
-      id={id}
-      readOnly
-      value={recording ? "" : draft}
-      placeholder={recording ? "请按下组合键…" : "点击录制"}
-      onFocus={() => {
-        setRecording(true);
-        setDraft("");
-      }}
-      onBlur={() => {
-        setRecording(false);
-        setDraft(value);
-      }}
-      onKeyDown={(event) => {
-        if (!recording) return;
-        // 录制期间不执行输入框的默认行为（Tab 跳焦点 / 空格滚动等）。
-        event.preventDefault();
-        if (event.key === "Backspace") {
-          finish("");
-          return;
-        }
-        if (event.key === "Escape") {
-          setRecording(false);
-          setDraft(value);
-          return;
-        }
-        const shortcut = shortcutFromEvent(event);
-        if (shortcut) finish(shortcut);
-      }}
-      className="h-8 w-44 font-mono text-xs"
-    />
-  );
-}
-
 /* ------------------------------------------------------------------------- *
- * 卡片右上角的小窗模型：全部走 CSS 变量（--desktop-bg / --card / --window-bg /
- * --window-titlebar / --brand / --wallpaper-veil-color），所以换主题、换预设、
- * 换强调色时不用重新传状态，模型自己就跟着变了。
+ * 卡片右上角的小窗模型：全部走 CSS 变量，换主题 / 预设 / 强调色时自动跟着变。
  * ------------------------------------------------------------------------- */
 
 /** 外观：一块迷你窗口，桌面底 + 玻璃卡 + 品牌色按钮。 */

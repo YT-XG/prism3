@@ -16,21 +16,8 @@ export default defineConfig(() => ({
     },
   },
 
-  // 两个窗口各有 HTML 入口；多页必须在 build 中声明，否则 dist 里缺少 quick-panel.html。
-  build: {
-    rollupOptions: {
-      input: {
-        main: path.resolve(import.meta.dirname, "index.html"),
-        quickPanel: path.resolve(import.meta.dirname, "quick-panel.html"),
-      },
-    },
-  },
-
-  // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
-  //
-  // 1. prevent Vite from obscuring rust errors
+  // Vite options tailored for Tauri development
   clearScreen: false,
-  // 2. tauri expects a fixed port, fail if that port is not available
   server: {
     port: 1420,
     strictPort: true,
@@ -43,7 +30,6 @@ export default defineConfig(() => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
       ignored: ["**/src-tauri/**"],
     },
   },

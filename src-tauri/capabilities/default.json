@@ -15,8 +15,6 @@
     "core:window:allow-is-maximized",
     "core:window:allow-close",
     "opener:default",
-    "dialog:default",
-    "fs:default",
     "log:default",
     "window-state:default"
   ]

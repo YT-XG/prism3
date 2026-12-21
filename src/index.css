@@ -52,22 +52,16 @@
 }
 
 /*
- * 外观基线（参照 KJ 桌面系统：淡蓝斜纹壁纸 + 毛玻璃窗口 + 底部任务栏 + 蓝色强调）。
+ * 外观基线：亮 / 暗模式 + 10 套配色预设 + 强调色。
  *
- * 四轴可调：
+ * 三轴可调：
  *   1. 模式：.dark → 暗色 token
- *   2. 配色：html[data-preset] → 三个色相 + 饱和度，斜纹与染色随之派生
- *   3. 强调色：ThemeProvider 往 :root 内联写 --brand（预设 + 自定义 hex）
- *   4. 壁纸：html[data-wallpaper] → 自定义图片取代斜纹底
- *
- * 层次模型：壁纸（最底）→ 桌面图标/小组件 → 任务栏 → 浮层窗口。
- * 窗口是「实心感」表面（近乎不透明），越靠前越实：
- * 桌面上的东西半透明，窗口里的内容必须读得清。
+ *   2. 配色：html[data-preset] → 三个色相 + 饱和度，底色与卡片染色随之派生
+ *   3. 强调色：ThemeProvider 往 :root 内联写 --brand
  */
 :root {
     /* ---- 强调色（由 JS 内联覆盖）与派生色 ---- */
     --brand: #187aff;
-    --brand-600: color-mix(in srgb, var(--brand) 84%, #000);
     --brand-soft: color-mix(in srgb, var(--brand) 12%, transparent);
     --brand-glow: color-mix(in srgb, var(--brand) 26%, transparent);
 
@@ -77,7 +71,7 @@
     --hue-c: 228;
     --tint-sat: 60%;
 
-    /* ---- 页面底色与光晕（窗口外的世界） ---- */
+    /* ---- 页面底色与光晕 ---- */
     --bg-page: #f4f8ff;
     --base-a: #ffffff;
     --base-b: #eef4fd;
@@ -90,12 +84,10 @@
         radial-gradient(1200px 900px at 52% 118%, var(--glow-c), transparent 55%),
         linear-gradient(150deg, var(--base-a) 0%, var(--base-b) 100%);
 
-    /* ---- 桌面壁纸：135° 斜纹（40px 一格）+ 冷白竖向渐变，纹样由强调色派生 ----
-       与参考站同一配方：#f5f9ff 底 + 8–10% 强调色斜纹。 */
+    /* ---- 设置页外观模型用的迷你桌面底 ---- */
     --desktop-stripe: color-mix(in srgb, var(--brand) 9%, transparent);
     --desktop-base-a: #f8fbff;
     --desktop-base-b: #e6f0ff;
-    --desktop-glow: radial-gradient(1000px 620px at 52% 34%, rgba(255, 255, 255, 0.78), transparent 70%);
     --desktop-bg:
         repeating-linear-gradient(
             135deg,
@@ -103,42 +95,9 @@
             var(--desktop-stripe) 40px 80px
         ),
         linear-gradient(180deg, var(--desktop-base-a) 0%, var(--desktop-base-b) 100%);
-
-    /* ---- 浮层窗口：近乎不透明的表面，标题栏半透明 ----
-       窗口是可读表面，必须比桌面「实」；阴影给足，才有离桌面的高度感。
-       透明度 = `--window-base-alpha` × 设置页的「玻璃不透明度」（`--glass-dim`，30–100 → 0.38–1.28），
-       夹在 0.55 以上：滑块拉到底也只是更透，不会读到壁纸上去。
-       **底色拆成 `--window-rgb` + `--window-alpha` 两段**：暗色 / 壁纸态只改 rgb 与 base alpha，
-       透明度的乘法在四个上下文里都保持生效（否则滑块只在「亮色 + 无壁纸」时有效）。 */
-    --window-rgb: 253 254 255;
-    --window-base-alpha: 0.94;
-    --window-alpha: clamp(0.55, calc(var(--window-base-alpha) * var(--glass-dim, 1)), 0.99);
-    --window-bg: rgb(var(--window-rgb) / var(--window-alpha));
-    /* 内容底比卡片灰一档：卡片是纯白，才有「白纸浮在灰面上」的层次 */
-    --window-body: #f2f5fa;
     --window-titlebar: rgba(255, 255, 255, 0.62);
-    --window-border: rgba(15, 23, 42, 0.1);
-    --window-shadow:
-        0 40px 90px -34px rgba(14, 36, 74, 0.5),
-        0 8px 24px -12px rgba(14, 36, 74, 0.18),
-        0 2px 6px rgba(14, 36, 74, 0.08);
-    --window-shadow-inactive:
-        0 20px 50px -28px rgba(16, 40, 80, 0.3),
-        0 1px 4px rgba(16, 40, 80, 0.06);
 
-    /* ---- 任务栏 / 开始菜单 ---- */
-    --taskbar-rgb: 255 255 255;
-    --taskbar-base-alpha: 0.8;
-    --taskbar-alpha: clamp(0.5, calc(var(--taskbar-base-alpha) * var(--glass-dim, 1)), 0.96);
-    --taskbar-bg: rgb(var(--taskbar-rgb) / var(--taskbar-alpha));
-    --taskbar-border: rgba(15, 23, 42, 0.07);
-    --taskbar-shadow: 0 -200px 0 -199px rgba(15, 23, 42, 0.06);
-
-    /* ---- 桌面图标文字：浮在壁纸上，需要一层极淡的亮描边 ---- */
-    --dock-label: #2b3342;
-    --dock-label-shadow: 0 1px 0 rgba(255, 255, 255, 0.92);
-
-    /* ---- 伪毛玻璃：卡片表面（窗口内的卡片就是「白纸」，靠描边与投影分层） ---- */
+    /* ---- 伪毛玻璃：卡片表面（窗口内的卡片靠纯白 + 发丝边 + 极淡投影分层） ---- */
     --frost-tint-a: transparent;
     --frost-tint-b: transparent;
     --frost-tint-c: transparent;
@@ -185,7 +144,6 @@
     --sidebar-accent-foreground: #12151c;
     --sidebar-border: rgba(15, 23, 42, 0.12);
     --sidebar-ring: var(--brand);
-    --wallpaper-veil-color: #ffffff;
 
     /* ---- 外壳几何 ---- */
     --topbar-h: 40px;
@@ -208,29 +166,10 @@
     --glow-b: hsl(var(--hue-b) var(--tint-sat) 62% / 0.16);
     --glow-c: hsl(var(--hue-c) var(--tint-sat) 62% / 0.2);
 
-    /* 暗色斜纹：深底 + 强调色 12% 的斜纹，同样 40px 一格 */
     --desktop-stripe: color-mix(in srgb, var(--brand) 10%, transparent);
     --desktop-base-a: #0e121b;
     --desktop-base-b: #080b12;
-    --desktop-glow: radial-gradient(1000px 620px at 52% 30%, rgba(70, 110, 190, 0.16), transparent 70%);
-
-    --window-rgb: 24 27 35;
-    --window-base-alpha: 0.95;
-    --window-body: #101219;
     --window-titlebar: rgba(255, 255, 255, 0.04);
-    --window-border: rgba(255, 255, 255, 0.1);
-    --window-shadow:
-        0 34px 90px -30px rgba(0, 0, 0, 0.82),
-        0 2px 10px rgba(0, 0, 0, 0.45);
-    --window-shadow-inactive:
-        0 20px 60px -30px rgba(0, 0, 0, 0.6),
-        0 1px 4px rgba(0, 0, 0, 0.3);
-
-    --taskbar-rgb: 18 21 28;
-    --taskbar-base-alpha: 0.72;
-    --taskbar-border: rgba(255, 255, 255, 0.08);
-    --dock-label: #e7ebf4;
-    --dock-label-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
 
     --frost-tint-a: hsl(var(--hue-a) var(--tint-sat) 62% / 0.06);
     --frost-tint-b: hsl(var(--hue-b) var(--tint-sat) 62% / 0.05);
@@ -266,43 +205,6 @@
     --sidebar-accent-foreground: #eef1f7;
     --sidebar-border: rgba(255, 255, 255, 0.1);
     --sidebar-ring: var(--brand);
-    --wallpaper-veil-color: #0b0c12;
-}
-
-/* ---- 有壁纸时的基线：壁纸取代斜纹，窗口稍微透一点，壁纸仍在缝隙里可见 ----
-   注意窗口内容区（--window-body）不降透明度：可读性优先，壁纸只在标题栏与边缘参与。 */
-html[data-wallpaper]:not(.dark) {
-    --desktop-bg: none;
-    --window-rgb: 253 254 255;
-    --window-base-alpha: 0.86;
-    --taskbar-rgb: 255 255 255;
-    --taskbar-base-alpha: 0.62;
-    --dock-label-shadow: 0 1px 3px rgba(255, 255, 255, 0.95);
-}
-html[data-wallpaper].dark {
-    --desktop-bg: none;
-    --window-rgb: 20 23 30;
-    --window-base-alpha: 0.86;
-    --window-body: rgba(17, 20, 26, 0.92);
-    --taskbar-rgb: 16 19 25;
-    --taskbar-base-alpha: 0.62;
-    --dock-label-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-}
-
-/* 壁纸下的桌面图标文字：亮壁纸压深、暗壁纸提亮并描边 */
-html[data-wallpaper] .desktop-label {
-    color: #1d2532;
-    text-shadow: 0 1px 2px rgba(255, 255, 255, 0.95), 0 0 12px rgba(255, 255, 255, 0.7);
-}
-html[data-wallpaper].dark .desktop-label {
-    color: #f2f5fb;
-    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9), 0 0 12px rgba(0, 0, 0, 0.6);
-}
-
-/* 其他页面的标题（在窗口里）不再需要壁纸轮廓光；保留规则以免旧类名悬空 */
-html[data-wallpaper] main h1,
-html[data-wallpaper] main h1 + p {
-    text-shadow: none;
 }
 
 /* ---- 10 套配色：只改色相与饱和度（个别预设额外覆盖页面基底色），其余全部派生 ---- */
@@ -314,7 +216,6 @@ html[data-wallpaper] main h1 + p {
   --base-a: #ffffff;
   --base-b: #eef4fd;
   --bg-page: #f4f8ff;
-  --wallpaper-veil-color: #ffffff;
 }
 [data-preset="aurora"] {
   --hue-a: 245;
@@ -323,7 +224,6 @@ html[data-wallpaper] main h1 + p {
   --tint-sat: 82%;
   --base-a: #eef1f8;
   --base-b: #f7f3ea;
-  --wallpaper-veil-color: #f4f1ea;
 }
 [data-preset="slate"]  { --hue-a: 220; --hue-b: 210; --hue-c: 232; --tint-sat: 18%; }
 [data-preset="ocean"]  { --hue-a: 205; --hue-b: 190; --hue-c: 228; --tint-sat: 70%; }
@@ -342,7 +242,6 @@ html[data-wallpaper] main h1 + p {
     @apply font-sans;
     }
   body {
-    /* 页面底色是固定的柔和渐变：窗口之外的世界（桌面斜纹叠在上面）。 */
     @apply text-foreground antialiased;
     background-color: var(--bg-page);
     background-image: var(--app-bg);
@@ -356,47 +255,21 @@ html[data-wallpaper] main h1 + p {
 }
 
 @layer components {
-  /* 玻璃卡片：窗口内的常驻表面。窗口本身已近乎不透明，卡片靠「纯白 + 发丝边 + 极淡投影」分层 */
+  /* 玻璃卡片：窗口内的常驻表面，靠纯白 + 发丝边 + 极淡投影分层 */
   .glass-card {
     background-image: var(--frost-surface);
     border: 1px solid var(--frost-border);
     box-shadow: var(--frost-edge);
     }
-  /* 瞬态表面（弹窗/下拉）才允许真模糊，一次性成本 */
-  .glass-overlay {
-    background-color: var(--popover);
-    box-shadow: 0 24px 60px -24px rgba(0, 0, 0, 0.35);
-    border: 1px solid var(--frost-border);
-    }
-
-  /* 页面进入：只做 4px 上移 + 淡入（200ms / 只动 transform + opacity）。 */
-  .view-enter {
-    animation: view-in var(--dur-3) var(--ease-enter) both;
-  }
-  /* 卡片入场：首屏卡片按 20ms 步进错开，只淡入 + 4px 上移。 */
-  .card-enter {
-    animation: card-in var(--dur-3) var(--ease-enter) both;
-  }
-  /* 命令面板：遮罩淡入 + 面板轻微上浮（只动 transform / opacity）。 */
-  .palette-backdrop {
-    animation: palette-fade var(--dur-2) var(--ease-standard) both;
-  }
-  .palette-in {
-    animation: palette-in var(--dur-2) var(--ease-enter) both;
-  }
 
   /*
-   * 设备页磁贴：错峰入场，带一点过冲后落位。
-   *
-   * 手感取自 daozai 的弹簧模型（略欠阻尼：冲过目标再回来），但只用一次 320ms 的
-   * 关键帧，不逐帧驱动物理量——设备页的电量是分钟级轮询，不需要为它常驻一条
-   * requestAnimationFrame；比纯 `ease-out` 多出的那点回弹就够「有重量」了。
+   * 设备页磁贴：错峰入场，带一点过冲后落位（320ms 关键帧，不逐帧驱动物理量）。
    */
   .tile-in {
     animation: tile-in 320ms cubic-bezier(0.34, 1.28, 0.64, 1) both;
     animation-delay: calc(var(--i, 0) * 36ms);
   }
-  /* 电量环填充：松手式缓出，和磁贴的落位同一节奏（值变化时只有弧长在动）。 */
+  /* 电量环填充：松手式缓出（值变化时只有弧长在动）。 */
   .gauge-arc {
     transition: stroke-dashoffset 620ms cubic-bezier(0.16, 1, 0.3, 1);
   }
@@ -404,222 +277,10 @@ html[data-wallpaper] main h1 + p {
   .status-breathe {
     animation: status-breathe 4s ease-in-out infinite;
   }
-
-  /* ---- 桌面壁纸层 ---- */
-  .desktop-wallpaper {
-    position: absolute;
-    inset: 0;
-    /* 必须负层级：绝对定位且 z-index:auto 会盖在图标/窗口之上。根节点有 isolate。 */
-    z-index: -1;
-    background-image: var(--desktop-glow), var(--desktop-bg);
-    background-color: var(--desktop-base-a);
-    background-repeat: no-repeat;
-    background-size: cover;
-    pointer-events: none;
-    }
-
-  /*
-   * 壁纸层（用户自定义图片）：整层图片先按配置模糊，再叠一层可调蒙版；
-   * 窗口只做半透明（不逐卡 backdrop-filter），常驻 GPU 成本仍是零。
-   */
-  .wallpaper-layer {
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    overflow: hidden;
-    pointer-events: none;
-    }
-  .wallpaper-image {
-    position: absolute;
-    inset: -64px;
-    background-position: center;
-    background-size: cover;
-    transform: scale(1.04);
-    }
-  .wallpaper-veil {
-    position: absolute;
-    inset: 0;
-    background: var(--wallpaper-veil-color);
-    }
-
-  /* ---- 浮层窗口 ---- */
-  .app-window {
-    position: absolute;
-    display: flex;
-    will-change: transform;
-    }
-  .app-window[data-state="open"] {
-    animation: window-open 200ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
-    }
-  .app-window[data-state="closing"] {
-    animation: window-close 165ms cubic-bezier(0.4, 0, 1.1, 1) both;
-    }
-  /* 最大化/还原时给一点位移过渡；拖动期间加 `data-dragging` 关掉它，避免跟手发飘 */
-  .window-frame {
-    transition: box-shadow 160ms ease;
-    }
-  .app-window:not([data-dragging]) .window-frame {
-    transition: box-shadow 160ms ease;
-    }
-
-  /* ---- 任务栏 / 开始菜单 / 桌面图标：入场与悬停 ---- */
-  .rise-in {
-    animation: rise-in 360ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
-    animation-delay: calc(var(--i, 0) * 26ms);
-    }
-  .drop-in {
-    animation: drop-in 340ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
-    }
-  .menu-in {
-    animation: menu-in 170ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
-    }
-  .taskbar-in {
-    animation: taskbar-in 320ms cubic-bezier(0.22, 0.8, 0.24, 1) both;
-    }
-
-  /* ---- 卡片右上角的模型图（设置 / 监控）----
-   * 只做「一点点上浮 + 淡入」：它们是说明，不该抢控件的注意力。
-   * 缓动与 .tile-in 同一族（daozai 的得手感），但幅度更小、时长更长，看着更轻。
-   */
+  /* 卡片右上角的模型图：一点点上浮 + 淡入。 */
   .mock-in {
     animation: mock-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
     }
-  /* 组合窗口的玻璃板：从下方浮上来，等蒙版先压暗一点再入场 */
-  .mock-rise {
-    animation: mock-rise 520ms cubic-bezier(0.16, 1, 0.3, 1) both;
-    animation-delay: 70ms;
-    }
-  /* 计量条填充：只过渡 transform（调用方用 scaleX / scaleY 表达进度，避免逐帧 layout）。 */
-  .meter-fill {
-    transition: transform 620ms var(--ease-enter);
-    }
-
-  @keyframes palette-fade {
-    from {
-      opacity: 0;
-    }
-  }
-
-  @keyframes palette-in {
-    from {
-      opacity: 0;
-      transform: translateY(6px) scale(0.985);
-    }
-    to {
-      opacity: 1;
-      transform: none;
-    }
-  }
-}
-
-@keyframes view-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes card-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-/* 窗口开：参考站是 scale(0.95)+淡入，200ms 内完成，不做回弹 */
-@keyframes window-open {
-  from {
-    opacity: 0;
-    transform: scale(0.955) translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes window-close {
-  from {
-    opacity: 1;
-    transform: scale(1);
-  }
-  to {
-    opacity: 0;
-    transform: scale(0.965) translateY(6px);
-  }
-}
-
-@keyframes rise-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes drop-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes menu-in {
-  from {
-    opacity: 0;
-    transform: translateY(14px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
-@keyframes menu-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(10px) scale(0.985);
-  }
-}
-
-/* 面板推出去：竖直方向收起来，比淡出更像「收」 */
-@keyframes pop-out {
-  from {
-    opacity: 1;
-    transform: none;
-  }
-  to {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-}
-
-@keyframes taskbar-in {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: none;
-  }
 }
 
 @keyframes tile-in {
@@ -656,57 +317,20 @@ html[data-wallpaper] main h1 + p {
   }
 }
 
-@keyframes mock-rise {
-  from {
-    opacity: 0;
-    transform: translateY(7px) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .view-enter,
-  .card-enter,
-  .palette-backdrop,
-  .palette-in,
   .tile-in,
   .status-breathe,
-  .mock-in,
-  .mock-rise,
-  .meter-fill,
-  .rise-in,
-  .drop-in,
-  .menu-in,
-  .menu-out,
-  .pop-out,
-  .taskbar-in,
-  .app-window[data-state="open"],
-  .app-window[data-state="closing"] {
+  .mock-in {
     animation: none;
   }
-  .dock-tile,
-  .dock-button:hover .dock-tile,
-  .dock-button:active .dock-tile {
-    transform: none;
-    transition: none;
-  }
-  .meter-fill,
   .gauge-arc {
     transition: none;
   }
 }
 
 /*
- * 细而克制的滚动条（只针对 WebView2 = Chromium）。
- *
- * 原生滚动条在壁纸 / 玻璃界面里又粗又亮（浅灰轨道 + 明显滑块），观感很突兀。这里统一
- * 改成「全透明轨道 + **默认隐形**、鼠标进入滚动容器才显形的细圆角滑块」：静止时看不出
- * 有滚动条，悬停 / 滚动时以半透明细条出现，既不丢可发现性也不再抢眼。
- * `*:hover` 会沿祖先链生效，所以鼠标悬停在卡片等子元素上同样会显形。
- * Radix `ScrollArea` 用的是它自己的滚动条组件，不受这里影响。
+ * 细而克制的滚动条（只针对 WebView2 = Chromium）：
+ * 全透明轨道 + 默认隐形、鼠标进入滚动容器才显形的细圆角滑块。
  */
 ::-webkit-scrollbar {
   width: 12px;
@@ -717,7 +341,6 @@ html[data-wallpaper] main h1 + p {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  /* 透明边框 + `background-clip: content-box` ⇒ 视觉上只有 ~4px 细条，手感区域仍是 12px */
   background-color: transparent;
   background-clip: content-box;
   border: 4px solid transparent;
