@@ -20,22 +20,22 @@ function PageFallback() {
   );
 }
 
-function FullHeight({ children }: { children: React.ReactNode }) {
+/**
+ * 内容面：一张玻璃卡片贴边铺满顶栏以下的全部空间（只留 8px 呼吸缝）。
+ *
+ * 不再 `max-w-[1200px]` 居中限宽——最大化窗口时左右两侧的大片留白本身就是浪费。
+ */
+function PageSurface({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-[1200px] flex-col px-6 pb-6">
+    <div className="glass-card mx-2 mb-2 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl bg-card">
       {children}
     </div>
   );
 }
 
-function Scrollable({ children, maxWidth = "1200px" }: { children: React.ReactNode; maxWidth?: string }) {
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full px-6 pb-8" style={{ maxWidth }}>
-        {children}
-      </div>
-    </div>
-  );
+/** 可滚动页面的通用容器：内容占满整张卡片宽度。 */
+function ScrollBody({ children }: { children: React.ReactNode }) {
+  return <div className="min-h-0 flex-1 overflow-y-auto p-3">{children}</div>;
 }
 
 /**
@@ -46,22 +46,18 @@ export function PageHost() {
 
   let content: React.ReactNode;
   if (activeView === "clipboard") {
-    content = (
-      <FullHeight>
-        <ClipboardPanel />
-      </FullHeight>
-    );
+    content = <ClipboardPanel />;
   } else if (activeView === "devices") {
     content = (
-      <Scrollable>
+      <ScrollBody>
         <DevicesPanel />
-      </Scrollable>
+      </ScrollBody>
     );
   } else if (activeView === "settings") {
     content = (
-      <Scrollable maxWidth="1100px">
+      <ScrollBody>
         <SettingsPanel />
-      </Scrollable>
+      </ScrollBody>
     );
   } else {
     content = (
@@ -72,8 +68,8 @@ export function PageHost() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <PageSurface>
       <Suspense fallback={<PageFallback />}>{content}</Suspense>
-    </div>
+    </PageSurface>
   );
 }

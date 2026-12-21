@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import { ClipboardList as ClipboardListIcon, Info, Search, X } from "lucide-react";
+import { ClipboardList as ClipboardListIcon, Search, X } from "lucide-react";
 
-import { PageHeader } from "@/components/app/page-header";
 import { ClipboardEditDialog } from "@/components/clipboard/clipboard-edit-dialog";
 import { ClipboardList } from "@/components/clipboard/clipboard-list";
 import { ClipboardStatus } from "@/components/clipboard/clipboard-status";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader } from "@/components/ui/card";
-import { CardTitleWithHint } from "@/components/ui/card-info";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClipboardList } from "@/hooks/use-clipboard-list";
@@ -19,7 +16,8 @@ import { useAppStore } from "@/stores/app-store";
 const RESULT_LIMIT = 100;
 
 /**
- * 主窗口「剪贴板」页：完整形态的历史列表 + 类型筛选。
+ * 主窗口「剪贴板」页：整页贴边铺满，顶部一行工具条（搜索 + 类型筛选 + 状态与清理），
+ * 剩下的全部高度留给历史列表。
  *
  * 页面只在被选中时挂载（`AppShell` 按视图分支渲染），因此查询天然「离开页面即停」。
  */
@@ -100,71 +98,67 @@ export function ClipboardPanel() {
   };
 
   return (
-    <div className="glass-card flex h-full min-h-0 flex-col gap-4 rounded-xl bg-card p-5">
-      <PageHeader
-        title="剪贴板"
-      />
+    <div className="flex h-full min-h-0 flex-col">
+      {/* 工具条：一行排开，不再有页标题和卡片内边距吃掉高度 */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-border/60 px-3 py-2">
+        <div className="relative min-w-[180px] flex-1">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={inputRef}
+            value={query}
+            autoFocus
+            spellCheck={false}
+            placeholder={enabled ? "搜索剪贴板…" : "剪贴板历史未启用"}
+            disabled={!enabled}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={handleKeyDown}
+            className="h-8 rounded-lg bg-muted/55 pr-8 pl-8 text-[13px] focus-visible:bg-input"
+          />
+          {query && (
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="清空搜索"
+              onClick={() => {
+                setQuery("");
+                inputRef.current?.focus();
+              }}
+              className="absolute top-1/2 right-1 -translate-y-1/2"
+            >
+              <X />
+            </Button>
+          )}
+        </div>
 
-      <div className="relative shrink-0">
-        <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={inputRef}
-          value={query}
-          autoFocus
-          spellCheck={false}
-          placeholder={enabled ? "搜索剪贴板里的文本…" : "剪贴板历史未启用"}
-          disabled={!enabled}
-          onChange={(event) => setQuery(event.target.value)}
-          onKeyDown={handleKeyDown}
-          className="h-10 pr-9 pl-9"
-        />
-        {query && (
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="清空"
-            onClick={() => {
-              setQuery("");
-              inputRef.current?.focus();
-            }}
-            className="absolute top-1/2 right-2 -translate-y-1/2"
+        {enabled && (
+          <Tabs
+            value={kind}
+            onValueChange={(value) => setKind(value as ClipKindFilter)}
+            className="shrink-0"
           >
-            <X />
-          </Button>
+            <TabsList>
+              <TabsTrigger value="all">全部</TabsTrigger>
+              <TabsTrigger value="text">文本</TabsTrigger>
+              <TabsTrigger value="image">图片</TabsTrigger>
+            </TabsList>
+          </Tabs>
         )}
-      </div>
 
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-2">
-        <Tabs value={kind} onValueChange={(value) => setKind(value as ClipKindFilter)}>
-          <TabsList>
-            <TabsTrigger value="all">全部</TabsTrigger>
-            <TabsTrigger value="text">文本</TabsTrigger>
-            <TabsTrigger value="image">图片</TabsTrigger>
-          </TabsList>
-        </Tabs>
-        <ClipboardStatus state={state} />
+        <ClipboardStatus state={state} className="ml-auto" />
       </div>
 
       {!enabled ? (
-        <Card>
-          <CardHeader>
-            <CardTitleWithHint
-              title="剪贴板历史还没有开启"
-              hint="开启后会在后台记录复制过的文本与图片（只存本机、不联网），保留天数可在设置里改；文本可编辑，点击一条即回到上一个窗口并粘贴。"
-            />
-          </CardHeader>
-          <CardContent>
-            <Button variant="outline" onClick={() => setActiveView("settings")}>
-              <Info data-icon="inline-start" />
-              前往设置开启
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+            <ClipboardListIcon className="size-5" aria-hidden />
+          </span>
+          <p className="text-sm text-muted-foreground">剪贴板历史未开启</p>
+          <Button variant="outline" size="sm" onClick={() => setActiveView("settings")}>
+            前往设置开启
+          </Button>
+        </div>
       ) : (
-        <div
-          ref={listRef}
-          className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border/60 p-1.5"
-        >
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto p-1.5">
           <ClipboardList
             entries={entries}
             activeIndex={activeIndex}
@@ -180,22 +174,14 @@ export function ClipboardPanel() {
                 : query.trim()
                   ? `没有匹配「${query.trim()}」的记录`
                   : kind === "image"
-                    ? "还没有记录过图片（复制截图或图片文件即可）"
-                    : "还没有记录，复制点什么试试"
+                    ? "还没有图片记录"
+                    : "还没有记录"
             }
           />
         </div>
-      )}
-
-      {!enabled && (
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <ClipboardListIcon className="size-3.5" aria-hidden />
-          记录只保存在本机；文本可编辑，点击可回到上一个窗口并粘贴。
-        </p>
       )}
 
       <ClipboardEditDialog id={editingId} onClose={() => setEditingId(null)} />
     </div>
   );
 }
-

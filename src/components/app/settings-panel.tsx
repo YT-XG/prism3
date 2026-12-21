@@ -83,30 +83,18 @@ export function SettingsPanel() {
   };
 
   return (
-    <div
-      className={cn(
-        "grid gap-4",
-        section === "appearance" || section === "data"
-          ? "grid-cols-1"
-          : "items-start lg:grid-cols-2",
-      )}
-    >
-      <div
-        className={cn(
-          section === "appearance" || section === "data" ? "" : "lg:col-span-2",
-        )}
-      >
-        <Tabs value={section} onValueChange={(value) => setSection(value as SettingsSection)}>
-          <TabsList>
-            {SETTINGS_SECTIONS.map((item) => (
-              <TabsTrigger key={item.value} value={item.value}>
-                {item.label}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
-      </div>
+    <div className="flex flex-col gap-3">
+      <Tabs value={section} onValueChange={(value) => setSection(value as SettingsSection)}>
+        <TabsList>
+          {SETTINGS_SECTIONS.map((item) => (
+            <TabsTrigger key={item.value} value={item.value}>
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
 
+      <div className={cn("grid items-start gap-3", section === "data" && "lg:grid-cols-2")}>
       <Card className={cn(section !== "appearance" && "hidden")}>
         <CardHeader>
           <CardTitleWithHint
@@ -138,7 +126,7 @@ export function SettingsPanel() {
             <div className="flex items-baseline justify-between">
               <Label>配色</Label>
             </div>
-            <div className="grid grid-cols-5 gap-2">
+            <div className="grid grid-cols-5 gap-2 lg:grid-cols-10">
               {THEME_PRESETS.map((preset) => {
                 const selected = resolvePreset(config.themePreset) === preset.id;
                 return (
@@ -226,8 +214,8 @@ export function SettingsPanel() {
             hint="关闭主窗口时是否保留后台托盘图标（关掉就是退出）。开机自启默认开启：登录后在托盘静默运行、不弹主窗口；开发模式不注册系统启动项，只有发布版才生效。"
           />
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
+        <CardContent className="grid gap-2 lg:grid-cols-2">
+          <div className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2">
             <Label htmlFor="close-to-tray">关闭窗口时最小化到托盘</Label>
             <Switch
               id="close-to-tray"
@@ -236,7 +224,7 @@ export function SettingsPanel() {
             />
           </div>
 
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2">
             <Label htmlFor="auto-start">开机时自动启动</Label>
             <Switch
               id="auto-start"
@@ -255,66 +243,59 @@ export function SettingsPanel() {
           />
         </CardHeader>
         <CardContent className="flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <Label htmlFor="clipboard-history">启用剪贴板历史</Label>
-            <Switch
-              id="clipboard-history"
-              checked={config.clipboardHistory}
-              onCheckedChange={(checked) => void apply({ clipboardHistory: checked })}
-            />
-          </div>
-
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex flex-col gap-0.5">
-              <Label htmlFor="clipboard-retention">保留天数</Label>
-              <span className="text-xs text-muted-foreground">到期自动清理；填 0 表示永久保留。</span>
+          <div className="grid gap-2 lg:grid-cols-2">
+            <div className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2">
+              <Label htmlFor="clipboard-history">启用剪贴板历史</Label>
+              <Switch
+                id="clipboard-history"
+                checked={config.clipboardHistory}
+                onCheckedChange={(checked) => void apply({ clipboardHistory: checked })}
+              />
             </div>
-            <RetentionInput
-              value={config.clipboardRetentionDays}
-              onCommit={(days) => void apply({ clipboardRetentionDays: days })}
-            />
-          </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-0.5">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border/50 px-3 py-2">
+              <div className="flex flex-col gap-0.5">
+                <Label htmlFor="clipboard-retention">保留天数</Label>
+                <span className="text-xs text-muted-foreground">0 = 永久保留</span>
+              </div>
+              <RetentionInput
+                value={config.clipboardRetentionDays}
+                onCommit={(days) => void apply({ clipboardRetentionDays: days })}
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2">
               <Label htmlFor="clipboard-images">记录图片</Label>
-              <span className="text-xs text-muted-foreground">截图等图片体积较大，可单独关掉。</span>
+              <Switch
+                id="clipboard-images"
+                checked={config.clipboardCaptureImages}
+                onCheckedChange={(checked) => void apply({ clipboardCaptureImages: checked })}
+              />
             </div>
-            <Switch
-              id="clipboard-images"
-              checked={config.clipboardCaptureImages}
-              onCheckedChange={(checked) => void apply({ clipboardCaptureImages: checked })}
-            />
-          </div>
 
-          <div className="flex items-center justify-between">
-            <div className="flex flex-col gap-0.5">
+            <div className="flex items-center justify-between rounded-lg border border-border/50 px-3 py-2">
               <Label htmlFor="clipboard-paste">点击记录时自动粘贴</Label>
-              <span className="text-xs text-muted-foreground">
-                关闭后点击只把内容复制回系统剪贴板。
-              </span>
+              <Switch
+                id="clipboard-paste"
+                checked={config.clipboardPasteOnClick}
+                onCheckedChange={(checked) => void apply({ clipboardPasteOnClick: checked })}
+              />
             </div>
-            <Switch
-              id="clipboard-paste"
-              checked={config.clipboardPasteOnClick}
-              onCheckedChange={(checked) => void apply({ clipboardPasteOnClick: checked })}
-            />
           </div>
 
-          <ClipboardStatus state={clipboardState} />
-
-          {config.clipboardHistory && (
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <ClipboardStatus state={clipboardState} />
+            {config.clipboardHistory && (
               <Button variant="outline" size="sm" onClick={() => setActiveView("clipboard")}>
                 <ClipboardList data-icon="inline-start" />
                 打开剪贴板页
               </Button>
-            </div>
-          )}
+            )}
+          </div>
         </CardContent>
       </Card>
 
-      <div className={cn("flex flex-col gap-4", section !== "data" && "hidden")}>
+      <div className={cn("flex flex-col gap-3", section !== "data" && "hidden")}>
         <UpdateCard />
 
         <Card>
@@ -331,6 +312,7 @@ export function SettingsPanel() {
             </Button>
           </CardFooter>
         </Card>
+      </div>
       </div>
     </div>
   );

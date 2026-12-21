@@ -13,19 +13,19 @@ const CONFIRM_RESET_MS = 4000;
 
 interface ClipboardStatusProps {
   state: ClipState | null;
-  /** 紧凑模式（面板窄）：只留状态文字 + 一个「清空」，不铺两个按钮。 */
+  /** 紧凑模式（面板窄）：只留状态文字，不铺清理按钮。 */
   compact?: boolean;
   className?: string;
 }
 
 /**
- * 剪贴板历史状态行（主窗口剪贴板页 / 快捷小窗剪贴板页 / 设置卡片共用）。
+ * 剪贴板历史状态 + 清理动作（主窗口剪贴板页 / 设置卡片共用）。
  *
- * 状态来自事件广播 `clipboard:state`，窗口挂载时另有 `get_clipboard_state` 兜底，
- * 因此这里只渲染，不自己轮询。
+ * 常态只显示一行摘要「条数 · 占用」，保留天数、收藏数等完整信息放进 `title` 悬停查看；
+ * 「清理过期」「清空历史」收成两枚图标按钮，不占文字宽度。
  *
  * 「清空历史」是**不可撤销**的，因此走一次就地二次确认（按钮自身变成「确认清空」，
- * 4 秒不点自动回退），不弹额外对话框——面板窗口只有 520×520，能少一层就少一层。
+ * 4 秒不点自动回退），不弹额外对话框。
  */
 export function ClipboardStatus({ state, compact = false, className }: ClipboardStatusProps) {
   const [confirming, setConfirming] = useState(false);
@@ -66,31 +66,54 @@ export function ClipboardStatus({ state, compact = false, className }: Clipboard
   };
 
   return (
-    <div className={cn("flex flex-wrap items-center gap-x-2 gap-y-1 text-xs", className)}>
-      <span className="text-muted-foreground">{describe(state)}</span>
+    <div className={cn("flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground", className)}>
+      <span className="mr-1 whitespace-nowrap tabular-nums" title={describeFull(state)}>
+        {describeSummary(state)}
+      </span>
 
       {canAct && !compact && (
-        <Button variant="ghost" size="xs" onClick={() => void prune()}>
-          <Eraser data-icon="inline-start" />
-          清理过期
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          title="清理过期记录"
+          aria-label="清理过期记录"
+          onClick={() => void prune()}
+        >
+          <Eraser />
         </Button>
       )}
 
-      {canAct && (
-        <Button
-          variant={confirming ? "destructive" : "ghost"}
-          size="xs"
-          onClick={() => (confirming ? void clear() : setConfirming(true))}
-        >
-          <Trash2 data-icon="inline-start" />
-          {confirming ? "确认清空" : "清空历史"}
-        </Button>
-      )}
+      {canAct &&
+        (confirming ? (
+          <Button variant="destructive" size="xs" onClick={() => void clear()}>
+            <Trash2 data-icon="inline-start" />
+            确认清空
+          </Button>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            title="清空历史（保留收藏）"
+            aria-label="清空历史"
+            onClick={() => setConfirming(true)}
+          >
+            <Trash2 />
+          </Button>
+        ))}
     </div>
   );
 }
 
-function describe(state: ClipState | null): string {
+/** 常驻摘要：只留条数与占用体积。 */
+function describeSummary(state: ClipState | null): string {
+  if (!state) return "读取中…";
+  if (!state.enabled) return "未启用";
+  const pinned = state.pinnedCount > 0 ? ` · ★ ${state.pinnedCount}` : "";
+  return `${state.count} 条${pinned} · ${formatBytes(state.storageBytes)}`;
+}
+
+/** 悬停时的完整状态（保留天数 / 收藏数）。 */
+function describeFull(state: ClipState | null): string {
   if (!state) return "正在读取剪贴板历史…";
   if (!state.enabled) return "剪贴板历史未启用";
 

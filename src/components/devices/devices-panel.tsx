@@ -25,7 +25,6 @@ import {
   Zap,
 } from "lucide-react";
 
-import { PageHeader } from "@/components/app/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -112,7 +111,7 @@ export function DevicesPanel() {
     // 耳机状态还没到（首帧）：鼠标与蓝牙是独立数据源，照样先把已连接设备列出来，
     // 不要因为 BLE 慢一步就让整页停在「正在读取」。
     return (
-      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-4">
         <ConnectedSection
           devices={connectedDevices(null, mouse, wireless, bluetooth)}
           error={null}
@@ -142,34 +141,7 @@ export function DevicesPanel() {
   }
 
   return (
-    <div className="flex flex-col gap-6 pb-2">
-      <PageHeader
-        title="设备"
-        badge={
-          state.watching ? (
-            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="status-breathe size-1.5 rounded-full bg-brand" />
-              监听中
-            </span>
-          ) : null
-        }
-        actions={
-          <Button
-            variant={controls.scanning ? "outline" : "secondary"}
-            size="sm"
-            disabled={controls.scanning}
-            onClick={() => void controls.scan()}
-          >
-            {controls.scanning ? (
-              <Loader2 className="animate-spin" data-icon="inline-start" />
-            ) : (
-              <Radar data-icon="inline-start" />
-            )}
-            扫描
-          </Button>
-        }
-      />
-
+    <div className="flex flex-col gap-4">
       <ConnectedSection
         devices={devices}
         error={state.error}
@@ -178,111 +150,128 @@ export function DevicesPanel() {
         onDisconnect={() => void controls.disconnect()}
       />
 
-      <section>
-        <SectionTitle icon={BatteryMedium} count={state.devices.length}>
-          已记住
-        </SectionTitle>
-        {state.devices.length === 0 ? (
-          <EmptyRow icon={Bluetooth} label="还没有添加耳机" hint="扫描附近的设备" />
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {state.devices.map((entry) => (
-              <DeviceRow
-                key={entry.address}
-                entry={entry}
-                active={entry.address === state.activeAddress}
-                live={entry.address === liveAddress}
-                phase={state.phase}
-                battery={state.battery}
-                busy={busyPhase(state.phase)}
-                onOpen={() => setSelectedAddress(entry.address)}
-                onSelect={() => void controls.setActive(entry.address)}
-                onRemove={() => void controls.removeDevice(entry.address)}
-              />
-            ))}
-          </ul>
-        )}
-      </section>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <div className="flex flex-col gap-4">
+          <section>
+            <SectionTitle icon={BatteryMedium} count={state.devices.length}>
+              已记住
+            </SectionTitle>
+            {state.devices.length === 0 ? (
+              <EmptyRow icon={Bluetooth} label="还没有添加耳机" hint="扫描附近的设备" />
+            ) : (
+              <ul className="flex flex-col gap-1.5">
+                {state.devices.map((entry) => (
+                  <DeviceRow
+                    key={entry.address}
+                    entry={entry}
+                    active={entry.address === state.activeAddress}
+                    live={entry.address === liveAddress}
+                    phase={state.phase}
+                    battery={state.battery}
+                    busy={busyPhase(state.phase)}
+                    onOpen={() => setSelectedAddress(entry.address)}
+                    onSelect={() => void controls.setActive(entry.address)}
+                    onRemove={() => void controls.removeDevice(entry.address)}
+                  />
+                ))}
+              </ul>
+            )}
+          </section>
 
-      <section className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/60 px-3.5 py-2.5">
-        <span className="flex items-center gap-2 text-xs">
-          <Link2 className="size-3.5 text-brand" aria-hidden />
-          开仓自动连接
-          {state.watching && <span className="status-breathe size-1.5 rounded-full bg-brand" />}
-        </span>
-        <Switch
-          id="ble-auto-connect"
-          aria-label="开仓自动连接"
-          checked={state.autoConnect}
-          onCheckedChange={(checked) => void controls.setAutoConnect(checked)}
-        />
-      </section>
+          <section className="flex items-center justify-between gap-3 rounded-xl border border-border/50 bg-card/60 px-3.5 py-2.5">
+            <span className="flex items-center gap-2 text-xs">
+              <Link2 className="size-3.5 text-brand" aria-hidden />
+              开仓自动连接
+              {state.watching && (
+                <span
+                  className="status-breathe size-1.5 rounded-full bg-brand"
+                  title="监听中"
+                  aria-label="监听中"
+                />
+              )}
+            </span>
+            <Switch
+              id="ble-auto-connect"
+              aria-label="开仓自动连接"
+              checked={state.autoConnect}
+              onCheckedChange={(checked) => void controls.setAutoConnect(checked)}
+            />
+          </section>
+        </div>
 
-      <section>
-        <SectionTitle
-          icon={Radar}
-          trailing={
-            controls.scanning ? (
-              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Loader2 className="size-3 animate-spin" aria-hidden />
-                扫描中
-              </span>
-            ) : null
-          }
-        >
-          附近设备
-        </SectionTitle>
-
-        {controls.candidates.length === 0 ? (
-          <EmptyRow
+        <section>
+          <SectionTitle
             icon={Radar}
-            label={controls.scanning ? "正在扫描…" : "还没有扫描结果"}
-            hint={controls.scanning ? undefined : "点右上角「扫描」"}
-          />
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {/* 支持本平台协议的排前面，其次按信号强度（后端已按 RSSI 排过）。 */}
-            {[...controls.candidates]
-              .sort(
-                (left, right) =>
-                  Number(right.supported) - Number(left.supported) || right.rssi - left.rssi,
-              )
-              .map((candidate) => (
-                <li
-                  key={candidate.address}
-                  className="flex items-center gap-3 rounded-xl border border-border/45 bg-card/60 px-3 py-2"
-                >
-                  <SignalBars rssi={candidate.rssi} />
-                  <span className="flex min-w-0 flex-1 flex-col">
-                    <span className="flex items-center gap-1.5">
-                      <span className="truncate text-xs font-medium">
-                        {displayDeviceName(candidate.name, candidate.address)}
-                      </span>
-                      {candidate.known && <Badge variant="secondary">已在列表</Badge>}
-                      {!candidate.supported && <Badge variant="outline">未登记</Badge>}
-                    </span>
-                    <span className="truncate text-xs text-muted-foreground">
-                      {candidate.address} · {companyIdsText(candidate.companyIds)}
-                    </span>
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="icon-xs"
-                    aria-label={`添加 ${displayDeviceName(candidate.name, candidate.address)}`}
-                    title={
-                      candidate.supported
-                        ? "添加这台设备"
-                        : "广播里没有白名单厂商 ID；添加后会按服务 / 特征判定协议，对不上会当场报错"
-                    }
-                    onClick={() => void controls.addDevice(candidate)}
+            trailing={
+              <Button
+                variant={controls.scanning ? "outline" : "secondary"}
+                size="xs"
+                disabled={controls.scanning}
+                onClick={() => void controls.scan()}
+              >
+                {controls.scanning ? (
+                  <Loader2 className="animate-spin" data-icon="inline-start" />
+                ) : (
+                  <Radar data-icon="inline-start" />
+                )}
+                {controls.scanning ? "扫描中" : "扫描"}
+              </Button>
+            }
+          >
+            附近设备
+          </SectionTitle>
+
+          {controls.candidates.length === 0 ? (
+            <EmptyRow
+              icon={Radar}
+              label={controls.scanning ? "正在扫描…" : "还没有扫描结果"}
+              hint={controls.scanning ? undefined : "点右上角「扫描」"}
+            />
+          ) : (
+            <ul className="flex flex-col gap-1.5">
+              {/* 支持本平台协议的排前面，其次按信号强度（后端已按 RSSI 排过）。 */}
+              {[...controls.candidates]
+                .sort(
+                  (left, right) =>
+                    Number(right.supported) - Number(left.supported) || right.rssi - left.rssi,
+                )
+                .map((candidate) => (
+                  <li
+                    key={candidate.address}
+                    className="flex items-center gap-3 rounded-xl border border-border/45 bg-card/60 px-3 py-2"
                   >
-                    <Plus />
-                  </Button>
-                </li>
-              ))}
-          </ul>
-        )}
-      </section>
+                    <SignalBars rssi={candidate.rssi} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-medium">
+                          {displayDeviceName(candidate.name, candidate.address)}
+                        </span>
+                        {candidate.known && <Badge variant="secondary">已在列表</Badge>}
+                        {!candidate.supported && <Badge variant="outline">未登记</Badge>}
+                      </span>
+                      <span className="truncate text-xs text-muted-foreground">
+                        {candidate.address} · {companyIdsText(candidate.companyIds)}
+                      </span>
+                    </span>
+                    <Button
+                      variant="outline"
+                      size="icon-xs"
+                      aria-label={`添加 ${displayDeviceName(candidate.name, candidate.address)}`}
+                      title={
+                        candidate.supported
+                          ? "添加这台设备"
+                          : "广播里没有白名单厂商 ID；添加后会按服务 / 特征判定协议，对不上会当场报错"
+                      }
+                      onClick={() => void controls.addDevice(candidate)}
+                    >
+                      <Plus />
+                    </Button>
+                  </li>
+                ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </div>
   );
 }
@@ -338,7 +327,7 @@ function ConnectedSection({
                     ).map(([label, value, charging]) => (
                       <span key={label} className="flex flex-col items-center gap-1">
                         <BatteryRing percent={value} size={44} width={3.5} />
-                        <span className="flex items-center gap-0.5 text-[0.5625rem] text-muted-foreground">
+                        <span className="flex items-center gap-0.5 text-xs text-muted-foreground">
                           {label}
                           {charging === true && (
                             <Zap className="size-2.5 text-emerald-600 dark:text-emerald-500" aria-hidden />
@@ -462,7 +451,7 @@ function DeviceRow({
             <span className="truncate text-xs font-medium">{name}</span>
             {active && <Badge variant="outline">当前</Badge>}
             {live && (
-              <span className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
                 <span className="status-breathe size-1.5 rounded-full bg-emerald-500" />
                 在线
               </span>
@@ -529,7 +518,7 @@ function DeviceSettings({
   const name = displayDeviceName(entry.name, entry.address);
 
   return (
-    <div className="flex flex-col gap-6 pb-2">
+    <div className="flex flex-col gap-4">
       <div className="flex items-center gap-3">
         <Button
           variant="ghost"
@@ -546,7 +535,7 @@ function DeviceSettings({
         <span className="flex min-w-0 flex-col">
           <span className="flex items-center gap-2">
             <span className="truncate text-sm font-medium">{name}</span>
-            <span className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
               <span
                 className={cn(
                   "size-1.5 rounded-full",
@@ -583,115 +572,119 @@ function DeviceSettings({
 
       {state.error && <p className="text-xs text-destructive">{state.error}</p>}
 
-      <section>
-        <SectionTitle
-          icon={BatteryMedium}
-          trailing={
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              title="重新读取电量"
-              aria-label="重新读取电量"
-              disabled={!ready}
-              onClick={() => void readBattery()}
-            >
-              <RefreshCw />
-            </Button>
-          }
-        >
-          {state.battery ? `${formatTimeAgo(state.battery.readAtSecs)}读取` : "电量"}
-        </SectionTitle>
+      <div className="grid items-start gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+        <section>
+          <SectionTitle
+            icon={BatteryMedium}
+            trailing={
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                title="重新读取电量"
+                aria-label="重新读取电量"
+                disabled={!ready}
+                onClick={() => void readBattery()}
+              >
+                <RefreshCw />
+              </Button>
+            }
+          >
+            {state.battery ? `${formatTimeAgo(state.battery.readAtSecs)}读取` : "电量"}
+          </SectionTitle>
 
-        <div className="flex items-start justify-around gap-3 rounded-2xl border border-border/50 bg-card/60 px-3 py-4">
-          <Gauge label="左" value={state.battery?.left ?? null} charging={state.battery?.leftCharging ?? null} />
-          <Gauge label="右" value={state.battery?.right ?? null} charging={state.battery?.rightCharging ?? null} />
-          <Gauge label="仓" value={state.battery?.case ?? null} />
-        </div>
+          <div className="flex items-start justify-around gap-3 rounded-2xl border border-border/50 bg-card/60 px-3 py-4">
+            <Gauge label="左" value={state.battery?.left ?? null} charging={state.battery?.leftCharging ?? null} />
+            <Gauge label="右" value={state.battery?.right ?? null} charging={state.battery?.rightCharging ?? null} />
+            <Gauge label="仓" value={state.battery?.case ?? null} />
+          </div>
 
-        {oneBudUnavailable(state.battery) && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            有一只耳机没有上报电量，降噪梯度可能切换不动。
-          </p>
-        )}
-      </section>
+          {oneBudUnavailable(state.battery) && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              有一只耳机没有上报电量，降噪梯度可能切换不动。
+            </p>
+          )}
+        </section>
 
-      <section>
-        <SectionTitle icon={EarOff}>噪声控制</SectionTitle>
-        <div className="grid grid-cols-4 gap-1.5">
-          {noiseModes.map(({ value, label, icon: Icon }) => (
-            <Segment
-              key={value}
-              active={state.noiseMode === value}
-              disabled={!ready}
-              onClick={() => void setNoiseMode(value)}
-              label={label}
-            >
-              <Icon className="size-4" aria-hidden />
-            </Segment>
-          ))}
-        </div>
+        <section>
+          <SectionTitle icon={EarOff}>噪声控制</SectionTitle>
+          <div className="grid grid-cols-4 gap-1.5">
+            {noiseModes.map(({ value, label, icon: Icon }) => (
+              <Segment
+                key={value}
+                active={state.noiseMode === value}
+                disabled={!ready}
+                onClick={() => void setNoiseMode(value)}
+                label={label}
+              >
+                <Icon className="size-4" aria-hidden />
+              </Segment>
+            ))}
+          </div>
 
-        {state.noiseMode === "anc" && (
-          <div className="mt-2 flex flex-col gap-2 rounded-xl border border-border/45 bg-card/55 p-2.5">
+          {state.noiseMode === "anc" && (
+            <div className="mt-2 flex flex-col gap-2 rounded-xl border border-border/45 bg-card/55 p-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {ancGradients.map(({ value, label, level }) => (
+                  <Segment
+                    key={value}
+                    active={state.ancGradient === value}
+                    disabled={!ready}
+                    onClick={() => void setAncGradient(value)}
+                    label={label}
+                  >
+                    <GradientGlyph level={level} />
+                  </Segment>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-xs text-muted-foreground">自适应</span>
+                <Switch
+                  id="adaptive-anc"
+                  aria-label="自适应降噪"
+                  checked={state.adaptiveAnc ?? false}
+                  disabled={!ready}
+                  onCheckedChange={(checked) => void setAdaptiveAnc(checked)}
+                />
+              </div>
+            </div>
+          )}
+        </section>
+
+        <div className="flex flex-col gap-4">
+          <section>
+            <SectionTitle icon={Volume2}>音效</SectionTitle>
             <div className="grid grid-cols-3 gap-1.5">
-              {ancGradients.map(({ value, label, level }) => (
+              {eqPresets.map(({ value, label }) => (
                 <Segment
                   key={value}
-                  active={state.ancGradient === value}
+                  active={state.eqPreset === value}
                   disabled={!ready}
-                  onClick={() => void setAncGradient(value)}
+                  onClick={() => void setEqPreset(value)}
                   label={label}
-                >
-                  <GradientGlyph level={level} />
-                </Segment>
+                />
               ))}
             </div>
+          </section>
 
-            <div className="flex items-center justify-between px-0.5">
-              <span className="text-xs text-muted-foreground">自适应</span>
-              <Switch
-                id="adaptive-anc"
-                aria-label="自适应降噪"
-                checked={state.adaptiveAnc ?? false}
-                disabled={!ready}
-                onCheckedChange={(checked) => void setAdaptiveAnc(checked)}
-              />
-            </div>
-          </div>
-        )}
-      </section>
-
-      <section>
-        <SectionTitle icon={Volume2}>音效</SectionTitle>
-        <div className="grid grid-cols-3 gap-1.5">
-          {eqPresets.map(({ value, label }) => (
-            <Segment
-              key={value}
-              active={state.eqPreset === value}
+          <section className="flex flex-col gap-1.5">
+            <ToggleRow
+              icon={Gamepad2}
+              label="游戏模式"
+              checked={state.gameMode ?? false}
               disabled={!ready}
-              onClick={() => void setEqPreset(value)}
-              label={label}
+              onChange={(checked) => void setGameMode(checked)}
             />
-          ))}
+            <ToggleRow
+              icon={Link2}
+              label="双设备连接"
+              checked={state.dualDevice ?? false}
+              disabled={!ready}
+              onChange={(checked) => void setDualDevice(checked)}
+            />
+          </section>
         </div>
-      </section>
-
-      <section className="flex flex-col gap-1.5">
-        <ToggleRow
-          icon={Gamepad2}
-          label="游戏模式"
-          checked={state.gameMode ?? false}
-          disabled={!ready}
-          onChange={(checked) => void setGameMode(checked)}
-        />
-        <ToggleRow
-          icon={Link2}
-          label="双设备连接"
-          checked={state.dualDevice ?? false}
-          disabled={!ready}
-          onChange={(checked) => void setDualDevice(checked)}
-        />
-      </section>
+      </div>
     </div>
   );
 }
@@ -719,7 +712,7 @@ function SectionTitle({
         {children}
       </span>
       {count !== undefined && count > 0 && (
-        <span className="rounded-full bg-muted/70 px-1.5 text-[0.5625rem] tabular-nums text-muted-foreground">
+        <span className="rounded-full bg-muted/70 px-1.5 text-xs tabular-nums text-muted-foreground">
           {count}
         </span>
       )}
@@ -771,7 +764,7 @@ function Tile({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate text-xs font-medium">{name}</span>
             {subtitle ? (
-              <span className="truncate text-[0.625rem] text-muted-foreground">{subtitle}</span>
+              <span className="truncate text-xs text-muted-foreground">{subtitle}</span>
             ) : null}
           </span>
           {trailing}
@@ -804,7 +797,7 @@ function BatteryReadout({
           )}
         </span>
         {hint ? (
-          <span className="truncate text-[0.625rem] text-muted-foreground">{hint}</span>
+          <span className="truncate text-xs text-muted-foreground">{hint}</span>
         ) : null}
       </span>
     </div>
@@ -860,7 +853,7 @@ function BatteryRing({
           transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </svg>
-      <span className="absolute text-[0.625rem] font-medium tabular-nums text-foreground/80">
+      <span className="absolute text-xs font-medium tabular-nums text-foreground/80">
         {percent === null ? "—" : percent}
       </span>
     </span>
@@ -880,13 +873,13 @@ function Gauge({
   return (
     <span className="flex flex-col items-center gap-1.5">
       <BatteryRing percent={value} size={78} width={6} />
-      <span className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+      <span className="flex items-center gap-1 text-xs text-muted-foreground">
         {label}
         {charging === true && (
           <Zap className="size-2.5 text-emerald-600 dark:text-emerald-500" aria-hidden />
         )}
       </span>
-      <span className="text-[0.625rem] tabular-nums text-foreground/70">
+      <span className="text-xs tabular-nums text-foreground/70">
         {value === null ? "—" : `${value}%`}
       </span>
     </span>
@@ -922,7 +915,7 @@ function Segment({
       )}
     >
       {children}
-      <span className="text-[0.625rem] leading-none">{label}</span>
+      <span className="text-xs leading-none">{label}</span>
     </button>
   );
 }
@@ -985,7 +978,7 @@ function EmptyRow({
       <div className="flex min-w-0 flex-col">
         <span className="truncate text-xs">{label}</span>
         {hint ? (
-          <span className="truncate text-[0.625rem] text-muted-foreground">{hint}</span>
+          <span className="truncate text-xs text-muted-foreground">{hint}</span>
         ) : null}
       </div>
     </div>
@@ -995,7 +988,7 @@ function EmptyRow({
 /** 在线标记：一个会呼吸的绿点，不给每台设备再加一枚「已连接」徽标。 */
 function OnlineDot() {
   return (
-    <span className="flex items-center gap-1 text-[0.625rem] text-muted-foreground">
+    <span className="flex items-center gap-1 text-xs text-muted-foreground">
       <span className="status-breathe size-1.5 rounded-full bg-emerald-500" />
       在线
     </span>

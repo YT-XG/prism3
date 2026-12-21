@@ -4,6 +4,7 @@ import {
   ClipboardPaste,
   Copy,
   Image as ImageIcon,
+  Inbox,
   Pencil,
   Star,
   StarOff,
@@ -36,11 +37,14 @@ interface ClipboardListProps {
 }
 
 /**
- * 剪贴板历史列表（主窗口剪贴板页与快捷小窗剪贴板页共用）。
+ * 剪贴板历史列表。
  *
  * 与搜索结果列表同一约定：行本身**不接收 DOM 焦点**（`tabIndex={-1}` +
  * 按下时 `preventDefault`），键盘始终留在搜索输入框里，↑↓ 由输入框的 `onKeyDown` 驱动。
- * 这也是快捷小窗里「点一条就能粘回去」的前提——点行不会把焦点从目标应用抢到面板上。
+ * 这也是「点一条就能粘回去」的前提——点行不会把焦点从目标应用抢到面板上。
+ *
+ * 行内所有信息压成两行：主行是正文预览（文本两行 / 图片尺寸），副行是
+ * 「长度或尺寸 · 时间 · 体积」一串；右侧只在悬停时露出操作按钮，不占常态宽度。
  */
 export function ClipboardList({
   entries,
@@ -57,9 +61,15 @@ export function ClipboardList({
 }: ClipboardListProps) {
   if (entries.length === 0) {
     return (
-      <p className={cn("px-1 text-xs text-muted-foreground", className)}>
-        {empty ?? "暂无记录"}
-      </p>
+      <div
+        className={cn(
+          "flex h-full min-h-40 flex-col items-center justify-center gap-2 text-center text-[13px] text-muted-foreground",
+          className,
+        )}
+      >
+        <Inbox className="size-7 text-muted-foreground/40" aria-hidden />
+        <p>{empty ?? "暂无记录"}</p>
+      </div>
     );
   }
 
@@ -109,6 +119,15 @@ function ClipboardRow({
   const compact = variant === "compact";
   const isText = entry.kind === "text";
 
+  // 副行只放真正有区分度的信息；图片的尺寸已经写在预览里，不再重复。
+  const meta = isText
+    ? [
+        compact ? null : `${entry.textLength} 字`,
+        formatTimeAgo(entry.createdAt),
+        compact ? null : formatBytes(entry.size),
+      ]
+    : [formatTimeAgo(entry.createdAt), compact ? null : formatBytes(entry.size)];
+
   return (
     <div
       role="option"
@@ -120,49 +139,41 @@ function ClipboardRow({
       onMouseDown={(event) => event.preventDefault()}
       onClick={onPaste}
       className={cn(
-        "group flex cursor-default items-center gap-2 rounded-md px-2 transition-colors",
-        compact ? "py-1" : "py-1.5",
+        "group flex cursor-default items-center gap-3 rounded-lg px-2.5 transition-colors",
+        compact ? "py-1" : "py-2",
         active ? "bg-muted" : "hover:bg-muted/60",
       )}
     >
       {isText ? (
-        <Type
-          className={cn("shrink-0 text-muted-foreground", compact ? "size-3.5" : "size-4")}
-          aria-hidden
-        />
+        compact ? (
+          <Type className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+        ) : (
+          <span
+            className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-muted/70 text-muted-foreground"
+            aria-hidden
+          >
+            <Type className="size-4" />
+          </span>
+        )
       ) : (
-        <ClipboardThumb
-          id={entry.id}
-          className={compact ? "h-7 w-11" : "h-10 w-16"}
-        />
+        <ClipboardThumb id={entry.id} className={compact ? "h-7 w-11" : "h-10 w-16"} />
       )}
 
       <div className="min-w-0 flex-1">
         <div
           className={cn(
-            "break-words text-muted-foreground",
-            compact ? "line-clamp-1 text-xs" : "line-clamp-2 text-sm",
+            "break-words",
+            compact
+              ? "line-clamp-1 text-xs text-muted-foreground"
+              : "line-clamp-2 text-[13px] leading-[1.45] text-foreground/90",
           )}
         >
           {entry.preview}
         </div>
-        <div
-          className={cn(
-            "truncate text-muted-foreground",
-            compact ? "text-xs" : "text-xs",
-          )}
-        >
-          {isText ? `${entry.textLength} 字` : imageSizeLabel(entry)}
-          {" · "}
-          {formatTimeAgo(entry.createdAt)}
+        <div className="truncate text-xs text-muted-foreground">
+          {meta.filter(Boolean).join(" · ")}
         </div>
       </div>
-
-      {!compact && (
-        <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-          {formatBytes(entry.size)}
-        </span>
-      )}
 
       {entry.pinned && (
         <Star
@@ -171,38 +182,33 @@ function ClipboardRow({
         />
       )}
 
-      <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
-        <RowAction label="粘贴到上一个窗口" onClick={onPaste}>
-          <ClipboardPaste className="size-3.5" />
-        </RowAction>
-        <RowAction label="仅复制" onClick={onCopy}>
-          <Copy className="size-3.5" />
-        </RowAction>
-        {isText && (
-          <RowAction label="编辑文本" onClick={onEdit}>
-            <Pencil className="size-3.5" />
+      {!compact && (
+        <div className="hidden shrink-0 items-center gap-0.5 group-hover:flex">
+          <RowAction label="粘贴到上一个窗口" onClick={onPaste}>
+            <ClipboardPaste className="size-3.5" />
           </RowAction>
-        )}
-        <RowAction label={entry.pinned ? "取消收藏" : "收藏"} onClick={onTogglePin}>
-          {entry.pinned ? <StarOff className="size-3.5" /> : <Star className="size-3.5" />}
-        </RowAction>
-        <RowAction label="删除" onClick={onDelete}>
-          <Trash2 className="size-3.5" />
-        </RowAction>
-      </div>
+          <RowAction label="仅复制" onClick={onCopy}>
+            <Copy className="size-3.5" />
+          </RowAction>
+          {isText && (
+            <RowAction label="编辑文本" onClick={onEdit}>
+              <Pencil className="size-3.5" />
+            </RowAction>
+          )}
+          <RowAction label={entry.pinned ? "取消收藏" : "收藏"} onClick={onTogglePin}>
+            {entry.pinned ? <StarOff className="size-3.5" /> : <Star className="size-3.5" />}
+          </RowAction>
+          <RowAction label="删除" onClick={onDelete}>
+            <Trash2 className="size-3.5" />
+          </RowAction>
+        </div>
+      )}
 
       {compact && !isText && (
         <ImageIcon className="size-3 shrink-0 text-muted-foreground/60 group-hover:hidden" aria-hidden />
       )}
     </div>
   );
-}
-
-function imageSizeLabel(entry: ClipEntryMeta): string {
-  if (entry.imageWidth && entry.imageHeight) {
-    return `${entry.imageWidth} × ${entry.imageHeight}`;
-  }
-  return "图片";
 }
 
 function RowAction({
