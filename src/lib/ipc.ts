@@ -386,6 +386,8 @@ export const ipc = {
   getClipboardText: (id: number) => invoke<string>("get_clipboard_text", { id }),
   getClipboardImage: (id: number, thumb = true) =>
     invoke<string>("get_clipboard_image", { id, thumb }),
+  /** 把任意纯文本写进系统剪贴板（命令面板计算结果用；不记入剪贴板历史）。 */
+  copyTextToClipboard: (text: string) => invoke<void>("copy_text_to_clipboard", { text }),
   copyClipboardEntry: (id: number) => invoke<void>("copy_clipboard_entry", { id }),
   pasteClipboardEntry: (id: number) => invoke<PasteOutcome>("paste_clipboard_entry", { id }),
   updateClipboardText: (id: number, text: string) =>
@@ -466,6 +468,8 @@ export const ipc = {
   toggleClipboardPopup: () => invoke<boolean>("toggle_clipboard_popup"),
   /** 隐藏剪贴板弹窗。 */
   hideClipboardPopup: () => invoke<void>("hide_clipboard_popup"),
+  /** 显示主窗口（首次调用时才创建主窗口 WebView）。 */
+  showMainWindow: () => invoke<void>("show_main_window"),
   /** 全局快捷键注册状态。 */
   getHotkeyState: () => invoke<HotkeyStatus>("get_hotkey_state"),
 

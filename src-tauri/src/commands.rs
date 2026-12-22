@@ -10,7 +10,7 @@ use crate::config::{AppConfig, AppState};
 use crate::error::{AppError, AppResult};
 use crate::hotkey::HotkeyStatus;
 use crate::mouse::{self, MouseBattery, MouseState};
-use crate::paste::{self, PasteOutcome};
+use crate::paste::{self, PasteContent, PasteOutcome};
 use crate::phone::{self, PhoneStatus};
 use crate::updater::{self, UpdateSnapshot};
 use crate::wireless::{self, WirelessBattery, WirelessState};
@@ -36,6 +36,19 @@ pub fn get_config(state: State<'_, AppState>) -> AppConfig {
 pub fn set_config(
     app: AppHandle,
     state: State<'_, AppState>,
+    config: AppConfig,
+) -> AppResult<()> {
+    apply_config_change(&app, &state, config)
+}
+
+/// 整份写回配置并同步运行时副作用（`set_config` 与托盘菜单等内部入口共用）。
+///
+/// **三个 BLE 键以内存态为准（见 `ble::preserve_config_keys`）**：想改 BLE 键
+/// 只能走四个专用命令，整份回写不能覆盖掉它们。其它字段（主题 / 剪贴板设置等）
+/// 照 payload 生效。
+pub(crate) fn apply_config_change(
+    app: &AppHandle,
+    state: &AppState,
     mut config: AppConfig,
 ) -> AppResult<()> {
     let mut guard = state
@@ -56,23 +69,23 @@ pub fn set_config(
     *guard = config.clone();
     drop(guard);
 
-    crate::config::save(&app, &config)?;
+    crate::config::save(app, &config)?;
 
     if theme_changed {
-        crate::sync_window_background(&app, config.theme);
+        crate::sync_window_background(app, config.theme);
     }
     if auto_start_changed {
-        crate::autostart::sync(&app, &config);
+        crate::autostart::sync(app, &config);
     }
     if clipboard_toggled || clipboard_settings_changed {
-        clipboard::sync(&app, &config);
+        clipboard::sync(app, &config);
     }
     if shortcut_changed {
         crate::hotkey::sync(&config.clipboard_popup_shortcut);
     }
     // BLE 的三个键上面已经被换回权威值，这里调用是为了让「配置改了 → 运行时跟着改」
     // 只有一条共享路径（见 `ble::sync_from_config`）。
-    ble::sync_from_config(&app);
+    ble::sync_from_config(app);
     Ok(())
 }
 
@@ -386,6 +399,20 @@ pub fn copy_clipboard_entry(
 ) -> AppResult<()> {
     let content = state.content(&app, id)?;
     let seq = paste::copy(&content)?;
+    state.note_self_write(seq);
+    Ok(())
+}
+
+/// 把一段纯文本写进系统剪贴板（命令面板的「=」计算结果用）。
+///
+/// 与复制历史条目走同一条 `paste::copy` 并记下自写入序列号，采集线程不会把
+/// 我们自己写进去的结果再当成一条新历史。
+#[tauri::command(async)]
+pub fn copy_text_to_clipboard(
+    state: State<'_, ClipboardState>,
+    text: String,
+) -> AppResult<()> {
+    let seq = paste::copy(&PasteContent::Text(text))?;
     state.note_self_write(seq);
     Ok(())
 }
@@ -862,7 +889,7 @@ pub async fn open_phone_boss_window(app: AppHandle) -> AppResult<bool> {
         .map_err(|err| AppError::Other(format!("老板模式悬浮窗任务异常：{err}")))?
 }
 
-fn open_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
+pub(crate) fn open_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
     log::debug!("打开老板模式悬浮窗");
     // 正常情况下窗口在启动时就预创建好了（隐藏）；万一没有就现场建。
     if app.get_webview_window(PHONE_BOSS_LABEL).is_none() {
@@ -948,25 +975,28 @@ fn build_visible_phone_boss_window(app: &AppHandle) -> AppResult<()> {
 /// 连接状态轮询并把展开态复位。同样必须离开主线程（原因见上）。
 #[tauri::command]
 pub async fn close_phone_boss_window(app: AppHandle) -> AppResult<bool> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
-            return Ok(false);
-        };
-        if !window.is_visible().unwrap_or(false) {
-            return Ok(false);
-        }
-        if let Err(err) = window.hide() {
-            log::warn!("隐藏老板模式悬浮窗失败：{err}");
-            return Err(AppError::Other(format!("关闭老板模式悬浮窗失败：{err}")));
-        }
-        if let Err(err) = window.emit(PHONE_BOSS_HIDDEN_EVENT, ()) {
-            log::warn!("广播老板模式隐藏事件失败：{err}");
-        }
-        log::debug!("老板模式悬浮窗已隐藏");
-        Ok(false)
-    })
-    .await
-    .map_err(|err| AppError::Other(format!("老板模式悬浮窗任务异常：{err}")))?
+    tauri::async_runtime::spawn_blocking(move || hide_phone_boss_blocking(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("老板模式悬浮窗任务异常：{err}")))?
+}
+
+/// 隐藏老板模式悬浮窗（命令与托盘菜单共用；调用方必须不在主线程上）。
+pub(crate) fn hide_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
+    let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
+        return Ok(false);
+    };
+    if !window.is_visible().unwrap_or(false) {
+        return Ok(false);
+    }
+    if let Err(err) = window.hide() {
+        log::warn!("隐藏老板模式悬浮窗失败：{err}");
+        return Err(AppError::Other(format!("关闭老板模式悬浮窗失败：{err}")));
+    }
+    if let Err(err) = window.emit(PHONE_BOSS_HIDDEN_EVENT, ()) {
+        log::warn!("广播老板模式隐藏事件失败：{err}");
+    }
+    log::debug!("老板模式悬浮窗已隐藏");
+    Ok(false)
 }
 
 // ------------------------------ 剪贴板快捷弹窗 / 全局快捷键 ------------------------------
@@ -998,4 +1028,12 @@ pub fn hide_clipboard_popup(app: AppHandle) {
 #[tauri::command]
 pub fn clipboard_popup_visible(app: AppHandle) -> bool {
     crate::clipboard_popup::is_visible(&app)
+}
+
+/// 显示主窗口（首次调用时才创建主窗口 WebView；命令面板 / 托盘共用）。
+#[tauri::command]
+pub async fn show_main_window(app: AppHandle) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || crate::show_main_window_blocking(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("显示主窗口任务异常：{err}")))?
 }

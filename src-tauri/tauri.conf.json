@@ -10,21 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Prism3",
-        "width": 1200,
-        "height": 800,
-        "minWidth": 900,
-        "minHeight": 600,
-        "resizable": true,
-        "center": true,
-        "visible": false,
-        "decorations": false,
-        "backgroundColor": "#f4f8ff"
-      }
-    ],
+    "windows": [],
     "security": {
       "csp": null
     }

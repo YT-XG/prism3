@@ -25,12 +25,15 @@ use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
 pub fn run() {
     let builder = tauri::Builder::default()
         // 单实例插件必须最先注册；重复启动时唤起已有窗口。
+        // 主窗口是懒创建的，唤起可能触发首次建窗：**不能在这个回调所在的线程里同步建窗**
+        // （WebviewWindowBuilder::build 会等主线程处理，阻塞事件循环），放到后台线程。
         .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-            if let Some(webview) = app.get_webview_window("main") {
-                let _ = webview.show();
-                let _ = webview.unminimize();
-                let _ = webview.set_focus();
-            }
+            let app = app.clone();
+            std::thread::spawn(move || {
+                if let Err(err) = show_main_window_blocking(&app) {
+                    log::warn!("二次启动唤起主窗口失败：{err}");
+                }
+            });
         }));
 
     builder
@@ -153,15 +156,15 @@ pub fn run() {
 
             tray::init(app)?;
 
-            // 窗口以 visible: false 启动，避免白屏闪烁。显示前先把底色设成当前主题。
-            if let Some(webview) = app.get_webview_window("main") {
+            // 主窗口不再由 tauri.conf.json 预声明：开机自启拉起的进程只驻留托盘，
+            // 连主窗口 WebView 都不创建，第一次从托盘 / 命令面板打开时才懒创建。
+            if launched_by_autostart {
+                log::info!("由开机自启拉起：主窗口保持未创建，仅驻留托盘");
+            } else {
+                // 窗口以 visible: false 创建，避免白屏闪烁。显示前先把底色设成当前主题。
+                let window = ensure_main_window(&handle).map_err(crate::error::AppError::Other)?;
                 sync_window_background(&handle, initial_config.theme);
-                // 开机自启拉起的进程只驻留托盘：用户是按了开机，不是要打开应用。
-                if launched_by_autostart {
-                    log::info!("由开机自启拉起：主窗口保持隐藏，仅驻留托盘");
-                } else {
-                    webview.show()?;
-                }
+                window.show()?;
             }
 
             log::info!("Prism3 启动完成");
@@ -267,11 +270,76 @@ pub fn run() {
             commands::get_hotkey_state,
             commands::toggle_clipboard_popup,
             commands::hide_clipboard_popup,
-            commands::clipboard_popup_visible
+            commands::clipboard_popup_visible,
+            commands::copy_text_to_clipboard,
+            commands::show_main_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|_app, _event| {});
+}
+
+/// 主窗口 label（与 capabilities/default.json 的 windows 匹配）。
+pub(crate) const MAIN_LABEL: &str = "main";
+
+/// 确保主窗口存在（首次调用时才真正创建 WebView）。
+///
+/// 主窗口的尺寸 / 无边框 / 初始隐藏等与原先 `tauri.conf.json` 的声明保持一致；
+/// 主题底色在建窗时先按配置给一份，窗口出来后 `sync_window_background` 再按
+/// 系统主题校正。**必须在非主线程调用**（builder 会向主线程投递创建请求并等待）。
+pub(crate) fn ensure_main_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
+    if let Some(window) = app.get_webview_window(MAIN_LABEL) {
+        return Ok(window);
+    }
+    let theme = app
+        .state::<config::AppState>()
+        .config
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .theme;
+    let dark = matches!(theme, config::Theme::Dark);
+    let background = if dark {
+        tauri::window::Color(14, 16, 21, 255)
+    } else {
+        tauri::window::Color(244, 248, 255, 255)
+    };
+    tauri::WebviewWindowBuilder::new(
+        app,
+        MAIN_LABEL,
+        tauri::WebviewUrl::App("index.html".into()),
+    )
+    .title("Prism3")
+    .inner_size(1200.0, 800.0)
+    .min_inner_size(900.0, 600.0)
+    .resizable(true)
+    .decorations(false)
+    .visible(false)
+    .center()
+    .background_color(background)
+    .build()
+    .map_err(|err| {
+        log::warn!("创建主窗口失败：{err}");
+        format!("创建主窗口失败：{err}")
+    })
+}
+
+/// 创建（如有需要）、同步主题底色并显示主窗口。**必须离开主线程调用**
+/// （托盘菜单 / 单实例回调 / 命令里统一丢后台线程）。
+pub(crate) fn show_main_window_blocking(app: &AppHandle) -> crate::error::AppResult<()> {
+    let window = ensure_main_window(app).map_err(crate::error::AppError::Other)?;
+    let theme = app
+        .state::<config::AppState>()
+        .config
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .theme;
+    sync_window_background(app, theme);
+    window
+        .show()
+        .map_err(|err| crate::error::AppError::Other(format!("显示主窗口失败：{err}")))?;
+    let _ = window.unminimize();
+    let _ = window.set_focus();
+    Ok(())
 }
 
 /// 把主窗口底色同步成主题的背景色。
@@ -279,7 +347,7 @@ pub fn run() {
 /// 窗口比页面首帧早得多，默认的纯白底色在暗色主题下会明显闪一下。
 /// 亮色 `#f4f8ff`、暗色 `#0e1015`（与 `index.css` 的背景底色、启动占位保持一致）。
 pub(crate) fn sync_window_background(app: &AppHandle, theme: config::Theme) {
-    let Some(window) = app.get_webview_window("main") else {
+    let Some(window) = app.get_webview_window(MAIN_LABEL) else {
         return;
     };
     let dark = match theme {
