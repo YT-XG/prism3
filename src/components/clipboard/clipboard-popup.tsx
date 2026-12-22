@@ -351,10 +351,10 @@ function ClipboardPopupBody() {
   }
 
   return (
-    <div className="h-full w-full p-2">
+    <div className="h-full w-full">
       <div
         key={openTick}
-        className="clipboard-popup-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card text-foreground shadow-[0_24px_70px_-20px_rgba(0,0,0,0.55),0_8px_22px_-14px_rgba(0,0,0,0.4)]"
+        className="clipboard-popup-card flex h-full w-full flex-col overflow-hidden rounded-2xl border border-border/80 bg-card text-foreground"
       >
         {/* 顶部：搜索框 + 类型筛选 + 关闭 */}
         <div className="flex shrink-0 items-center gap-2 border-b border-border/60 px-3 py-2.5">

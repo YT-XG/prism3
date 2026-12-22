@@ -6,8 +6,8 @@
 //! 三个关键设计：
 //! 1. **启动时预创建、常驻隐藏**：第一次按快捷键没有 WebView 初始化延迟，弹出即用；
 //!    显示 / 隐藏只做 `show()` / `hide()`，不反复建窗。
-//! 2. **贴着光标弹出**：水平以光标为中心、优先出现在光标下方 18px；贴近屏幕底边时
-//!    翻到光标上方，并夹在当前显示器范围内（底部留 64px 给任务栏）。
+//! 2. **当前显示器正中弹出**：每次显示都定位到鼠标所在那台显示器的正中心
+//!    （多屏 / 负坐标 / 混合 DPI 都用物理像素换算，不会跑错屏），位置固定不跟随光标。
 //! 3. **失焦即收起**（`lib.rs` 的 `WindowEvent::Focused(false)`）：点一下桌面 /
 //!    切到别的程序 / 粘完回到目标窗口，弹窗都会自动藏起来；隐藏时广播
 //!    `clipboard-popup:hidden`，显示时广播 `clipboard-popup:shown` 让前端重置状态。
@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, Manager, PhysicalPosition, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 use crate::error::{AppError, AppResult};
@@ -32,12 +32,6 @@ pub const POPUP_HEIGHT: f64 = 480.0;
 pub const SHOWN_EVENT: &str = "clipboard-popup:shown";
 pub const HIDDEN_EVENT: &str = "clipboard-popup:hidden";
 
-/// 距离显示器左右 / 顶部的安全边距。
-const EDGE_MARGIN: f64 = 12.0;
-/// 底部预留（任务栏高度 + 余量）。
-const TASKBAR_MARGIN: f64 = 64.0;
-/// 光标与弹窗的垂直间距。
-const CURSOR_GAP: f64 = 18.0;
 /// 刚显示后的一小段时间内忽略失焦事件（Windows 显示窗口时的瞬时焦点抖动）。
 const BLUR_GRACE_MS: u64 = 150;
 
@@ -99,8 +93,15 @@ fn ensure_window(app: &AppHandle) -> AppResult<WebviewWindow> {
     build_window(app)
 }
 
-/// 把弹窗摆到光标附近：优先光标下方居中；下方放不下就翻到上方；全程夹在当前屏幕内。
-fn position_near_cursor(app: &AppHandle, window: &WebviewWindow) {
+/// 把弹窗定位到「鼠标所在那台显示器」的正中心。
+///
+/// 多显示器注意点：
+/// - 优先用光标位置找显示器（`monitor_from_point` 用的是物理像素），光标拿不到再退回主屏；
+/// - 副屏在主屏左侧 / 上方时 `monitor.position()` 是负数，这里全程做浮点加减，不假设原点为 0；
+/// - 一律用**物理像素**计算并 `PhysicalPosition` 落位，避免混合 DPI（100% / 150% / 200%）
+///   下按逻辑坐标换算把窗口放到隔壁屏或偏移半屏；
+/// - 弹窗按目标屏的 `scale_factor` 估算实际物理宽高（640×480 逻辑像素），居中后再落位。
+fn center_on_cursor_monitor(app: &AppHandle, window: &WebviewWindow) {
     let cursor = app.cursor_position().ok();
     let monitor = cursor
         .and_then(|c| app.monitor_from_point(c.x, c.y).ok().flatten())
@@ -110,32 +111,21 @@ fn position_near_cursor(app: &AppHandle, window: &WebviewWindow) {
     };
 
     let scale = monitor.scale_factor();
-    if scale <= 0.0 {
+    if !(scale.is_finite() && scale > 0.0) {
         return;
     }
-    let origin_x = monitor.position().x as f64 / scale;
-    let origin_y = monitor.position().y as f64 / scale;
-    let width = monitor.size().width as f64 / scale;
-    let height = monitor.size().height as f64 / scale;
 
-    let (cursor_x, cursor_y) = cursor
-        .map(|c| (c.x / scale, c.y / scale))
-        .unwrap_or((origin_x + width / 2.0, origin_y + height * 0.3));
+    let monitor_x = monitor.position().x as f64;
+    let monitor_y = monitor.position().y as f64;
+    let monitor_w = monitor.size().width as f64;
+    let monitor_h = monitor.size().height as f64;
+    let window_w = POPUP_WIDTH * scale;
+    let window_h = POPUP_HEIGHT * scale;
 
-    let min_x = origin_x + EDGE_MARGIN;
-    let max_x = (origin_x + width - POPUP_WIDTH - EDGE_MARGIN).max(min_x);
-    let min_y = origin_y + EDGE_MARGIN;
-    let max_y = (origin_y + height - POPUP_HEIGHT - TASKBAR_MARGIN).max(min_y);
+    let x = (monitor_x + (monitor_w - window_w) / 2.0).round();
+    let y = (monitor_y + (monitor_h - window_h) / 2.0).round();
 
-    let x = (cursor_x - POPUP_WIDTH / 2.0).clamp(min_x, max_x);
-    let below = cursor_y + CURSOR_GAP;
-    let y = if below <= max_y {
-        below.max(min_y)
-    } else {
-        (cursor_y - POPUP_HEIGHT - CURSOR_GAP).clamp(min_y, max_y)
-    };
-
-    if let Err(err) = window.set_position(LogicalPosition::new(x, y)) {
+    if let Err(err) = window.set_position(PhysicalPosition::new(x as i32, y as i32)) {
         log::warn!("定位剪贴板弹窗失败：{err}");
     }
 }
@@ -143,7 +133,10 @@ fn position_near_cursor(app: &AppHandle, window: &WebviewWindow) {
 /// 显示弹窗（定位 → 置顶 → 聚焦 → 通知前端重置）。
 pub fn show(app: &AppHandle) -> AppResult<()> {
     let window = ensure_window(app)?;
-    position_near_cursor(app, &window);
+    center_on_cursor_monitor(app, &window);
+    // 混屏 DPI 下移动窗口后系统可能按新 DPI 重算窗口尺寸；再显式设一次逻辑尺寸，
+    // 保证在任意缩放比例的显示器上都是 640×480 逻辑像素，居中位置才准确。
+    let _ = window.set_size(tauri::LogicalSize::new(POPUP_WIDTH, POPUP_HEIGHT));
     let _ = window.set_always_on_top(true);
     window.show()?;
     LAST_SHOWN_MS.store(now_ms(), Ordering::Relaxed);
