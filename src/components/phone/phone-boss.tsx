@@ -54,6 +54,15 @@ const WHEEL_GAP_MS = 520;
  */
 const SERIAL_TTL_MS = 30_000;
 
+/**
+ * 定时探测手机是否在线（毫秒）。
+ *
+ * 挂件没有别的途径知道「手机被拔线 / 断开 Wi-Fi」或「又连上了」——不轮询的话，
+ * 断开后按钮一直停在「同步」，点一下才变成「未连接」；再连上后又会一直卡在
+ * 「未连接」不动。1.5 秒一次 `adb devices -l` 开销很小，状态变化基本即时可见。
+ */
+const CONNECTION_POLL_MS = 1500;
+
 /** 现探一次 adb，返回「已授权的那台」的序列号；探不到返回 null。 */
 async function probeSerial(): Promise<string | null> {
   try {
@@ -125,17 +134,39 @@ export function PhoneBossPanel() {
     void logDebug("老板模式挂件已挂载");
   }, []);
 
-  // 挂上就先探一次：没设备时按钮直接显示「未连接」，而不是让人点了才失败。
-  useEffect(() => {
+  // 持续盯住连接状态：挂载立即探一次，之后每 CONNECTION_POLL_MS 再探。
+// - 在线：重新填满序列号缓存；离线 / 出错态自动恢复成可点的「同步」；
+// - 离线：清掉缓存；除「正在同步」外一律切到「未连接」，断开后不用点一下才变灰。
+// 「正在同步」那一刻不抢状态：由 lock() 自己探测并给出结论（成功 / 未连接 / 重试）。
+useEffect(() => {
     let cancelled = false;
-    void (async () => {
-      const serial = await probeSerial();
-      if (cancelled) return;
-      if (serial) serialRef.current = { serial, at: performance.now() };
-      else setPhase("offline");
-    })();
+    let inFlight = false;
+
+    const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const serial = await probeSerial();
+        if (cancelled) return;
+        if (serial) {
+          serialRef.current = { serial, at: performance.now() };
+          setPhase((current) =>
+            current === "offline" || current === "error" ? "idle" : current,
+          );
+        } else {
+          serialRef.current = null;
+          setPhase((current) => (current === "busy" ? current : "offline"));
+        }
+      } finally {
+        inFlight = false;
+      }
+    };
+
+    void tick();
+    const timer = window.setInterval(() => void tick(), CONNECTION_POLL_MS);
     return () => {
       cancelled = true;
+      window.clearInterval(timer);
     };
   }, []);
 
