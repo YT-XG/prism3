@@ -134,14 +134,19 @@ pub fn run() {
             autostart::sync(&handle, &initial_config);
             // 自动更新：发布版启动 3s 后静默检查并自动下载。
             updater::schedule_startup_check(&handle);
-            // 剪贴板弹窗：启动时预创建隐藏，第一次按快捷键零延迟弹出。
-            if let Err(err) = clipboard_popup::init(&handle) {
-                log::warn!("预创建剪贴板弹窗失败（首次快捷键时会重试）：{err}");
-            }
-            // 老板模式悬浮窗：同样启动时预创建隐藏，点「老板模式」时 show() 即出
+            // 两个透明 WebView2 预创建窗口的先后顺序不能反！
+            // 实测：先建剪贴板弹窗、再建老板模式挂件时，弹窗的 WebView 内容会被裁坏
+            // （只剩右下角一块，像是渲染表面尺寸/偏移错位）；先建挂件、再建弹窗，
+            // 两个窗口的显示都正常。所以老板模式挂件必须排在剪贴板弹窗前面。
+            //
+            // 老板模式悬浮窗：启动时预创建隐藏，点「老板模式」时 show() 即出
             // （独立 WebView2 现场冷启动要好几秒，用户会看到按钮半天不出现）。
             if let Err(err) = commands::init_phone_boss(&handle) {
                 log::warn!("预创建老板模式悬浮窗失败（首次打开时会重试）：{err}");
+            }
+            // 剪贴板弹窗：启动时预创建隐藏，第一次按快捷键零延迟弹出。
+            if let Err(err) = clipboard_popup::init(&handle) {
+                log::warn!("预创建剪贴板弹窗失败（首次快捷键时会重试）：{err}");
             }
             // 全局快捷键：默认 Alt+V 呼出剪贴板弹窗（空串 = 禁用；状态见 `get_hotkey_state`）。
             hotkey::init(&handle, &initial_config.clipboard_popup_shortcut);
