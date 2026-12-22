@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { toast } from "sonner";
 import { Cable, Loader2, RefreshCw, Search, Unplug, Wifi } from "lucide-react";
@@ -42,6 +42,19 @@ export function PhoneWirelessDialog({ open, onClose, onChanged }: PhoneWirelessD
   const [showPair, setShowPair] = useState(false);
   /** 每次打开只自动找一次，避免「关不掉的反复扫描」。 */
   const [autoTried, setAutoTried] = useState(false);
+  /**
+   * 上一次看到的连接状态。自动查找（打开对话框时的静默 discover）也会连上手机，
+   * 这条路径不经过 `run()`，必须在这里盯着 `connected` 的变化通知外面重新探测，
+   * 否则关掉对话框后手机页仍停在「没检测到手机」。
+   */
+  const lastConnectedRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (info === null) return;
+    const previous = lastConnectedRef.current;
+    lastConnectedRef.current = info.connected;
+    if (previous !== null && previous !== info.connected) onChanged();
+  }, [info, onChanged]);
 
   // 打开时拉一次最新状态；后端给了建议地址就把它填进输入框（用户可改）。
   useEffect(() => {

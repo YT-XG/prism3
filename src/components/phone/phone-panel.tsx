@@ -343,7 +343,12 @@ export function PhonePanel() {
 
       <PhoneWirelessDialog
         open={wirelessOpen}
-        onClose={() => setWirelessOpen(false)}
+        onClose={() => {
+          setWirelessOpen(false);
+          // 对话框里的自动查找 / 一键切无线都会改变链路：关闭时无条件重新探测一次，
+          // 保证工具条徽标与「没检测到手机」状态和真实 adb 设备列表一致。
+          void probe();
+        }}
         // 连上 / 断开都会改 `phone_serial`，重新探测一次让页面对准新的链路。
         onChanged={() => void probe()}
       />
