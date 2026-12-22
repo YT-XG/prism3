@@ -65,6 +65,9 @@ pub struct AppConfig {
     /// 上次成功连上的无线调试地址（`ip:端口`）；空串表示没连过。
     /// 只用于「一键重连」与地址预填，**不自动发起连接**。
     pub phone_wireless_addr: String,
+    /// 全局快捷键呼出剪贴板弹窗（如 `Alt+V` / `Ctrl+Shift+V`）；空串表示禁用。
+    /// 只在 Windows 上真正注册（见 `hotkey.rs`）。
+    pub clipboard_popup_shortcut: String,
     /// 是否记录剪贴板历史（文本 + 图片，见 `clipboard.rs`）；**默认开启**。
     pub clipboard_history: bool,
     /// 剪贴板历史的保留天数；`0` 表示永久保留。
@@ -91,6 +94,7 @@ impl Default for AppConfig {
             phone_adb_path: String::new(),
             phone_serial: String::new(),
             phone_wireless_addr: String::new(),
+            clipboard_popup_shortcut: "Alt+V".to_string(),
             clipboard_history: true,
             clipboard_retention_days: 30,
             clipboard_capture_images: true,
@@ -219,6 +223,16 @@ mod tests {
         assert!(config.phone_adb_path.is_empty());
         assert!(config.phone_serial.is_empty());
         assert!(config.phone_wireless_addr.is_empty());
+    }
+
+    #[test]
+    fn clipboard_popup_shortcut_defaults_to_alt_v_and_old_configs_stay_valid() {
+        let value = serde_json::to_value(AppConfig::default()).expect("配置应当可序列化");
+        assert_eq!(value["clipboardPopupShortcut"], "Alt+V");
+
+        let config: AppConfig =
+            serde_json::from_str(r#"{"theme":"dark"}"#).expect("老配置应当可读");
+        assert_eq!(config.clipboard_popup_shortcut, "Alt+V");
     }
 
     #[test]

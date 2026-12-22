@@ -1,0 +1,37 @@
+@import "./index.css";
+
+/*
+ * 剪贴板弹窗是透明无边框窗口：未分层规则优先于 `@layer base` 里 body 的底色，
+ * 保证卡片外的圆角区域真正透明（Windows 上依赖 alpha=0）。
+ */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}
+
+/* 弹出动效：轻微上浮 + 淡入，弹窗每次显示都会重挂载一次以重新播放。 */
+.clipboard-popup-card {
+  animation: clipboard-popup-in 150ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes clipboard-popup-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clipboard-popup-card {
+    animation: none;
+  }
+}

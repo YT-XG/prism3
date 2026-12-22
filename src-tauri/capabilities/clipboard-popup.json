@@ -1,0 +1,10 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "clipboard-popup",
+  "description": "Capability for the clipboard quick popup window",
+  "windows": ["clipboard-popup"],
+  "permissions": [
+    "core:default",
+    "log:default"
+  ]
+}

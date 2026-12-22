@@ -74,7 +74,14 @@ export function useClipboardList({
   }, []);
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled) {
+      // 不可用时清空上次结果：弹窗再次呼出不会先闪一下上次的搜索列表。
+      setEntries([]);
+      setTotal(0);
+      setActiveIndex(0);
+      setLoading(false);
+      return;
+    }
 
     const request = ++requestRef.current;
     setLoading(true);

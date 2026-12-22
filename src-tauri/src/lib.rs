@@ -2,10 +2,12 @@ mod autostart;
 mod ble;
 mod bluetooth_battery;
 mod clipboard;
+mod clipboard_popup;
 mod commands;
 mod config;
 mod db;
 mod error;
+mod hotkey;
 mod mouse;
 mod paste;
 mod phone;
@@ -57,8 +59,8 @@ pub fn run() {
         // 主窗口什么时候显示只由本文件（`setup`）与 `tray.rs`（点托盘）决定。
         .plugin(
             tauri_plugin_window_state::Builder::default()
-                // 老板模式悬浮窗的几何由命令自行决定，且不应被恢复为可见。
-                .with_denylist(&[commands::PHONE_BOSS_LABEL])
+                // 老板模式悬浮窗 / 剪贴板弹窗的几何由代码自行决定，且不应被恢复为可见。
+                .with_denylist(&[commands::PHONE_BOSS_LABEL, clipboard_popup::POPUP_LABEL])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
                         & !tauri_plugin_window_state::StateFlags::VISIBLE,
@@ -132,6 +134,12 @@ pub fn run() {
             autostart::sync(&handle, &initial_config);
             // 自动更新：发布版启动 3s 后静默检查并自动下载。
             updater::schedule_startup_check(&handle);
+            // 剪贴板弹窗：启动时预创建隐藏，第一次按快捷键零延迟弹出。
+            if let Err(err) = clipboard_popup::init(&handle) {
+                log::warn!("预创建剪贴板弹窗失败（首次快捷键时会重试）：{err}");
+            }
+            // 全局快捷键：默认 Alt+V 呼出剪贴板弹窗（空串 = 禁用；状态见 `get_hotkey_state`）。
+            hotkey::init(&handle, &initial_config.clipboard_popup_shortcut);
 
             tray::init(app)?;
 
@@ -150,6 +158,15 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // 剪贴板弹窗失焦即收起：点桌面 / 切到别的程序 / 粘贴回到目标窗口都自动隐藏。
+            if let WindowEvent::Focused(false) = event {
+                if window.label() == clipboard_popup::POPUP_LABEL
+                    && clipboard_popup::should_hide_on_blur()
+                {
+                    clipboard_popup::hide(window.app_handle());
+                }
+            }
+
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() != "main" {
                     return;
@@ -236,7 +253,11 @@ pub fn run() {
             commands::phone_boss_state,
             commands::phone_boss_set_expanded,
             commands::open_phone_boss_window,
-            commands::close_phone_boss_window
+            commands::close_phone_boss_window,
+            commands::get_hotkey_state,
+            commands::toggle_clipboard_popup,
+            commands::hide_clipboard_popup,
+            commands::clipboard_popup_visible
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

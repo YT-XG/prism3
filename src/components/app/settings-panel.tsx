@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { info } from "@tauri-apps/plugin-log";
 import {
   ClipboardList,
+  Keyboard,
   Monitor,
   Moon,
   RotateCcw,
@@ -10,6 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { HotkeyRecorder } from "@/components/app/hotkey-recorder";
 import { UpdateCard } from "@/components/app/update-card";
 import { ClipboardStatus } from "@/components/clipboard/clipboard-status";
 import {
@@ -27,7 +29,8 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useClipboardState } from "@/hooks/use-clipboard-state";
-import type { AppConfig, Theme } from "@/lib/ipc";
+import { useHotkeyState } from "@/hooks/use-hotkey-state";
+import { ipc, type AppConfig, type Theme } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
@@ -55,6 +58,7 @@ export function SettingsPanel() {
   const saveConfig = useAppStore((state) => state.saveConfig);
   const resetConfig = useAppStore((state) => state.resetConfig);
   const clipboardState = useClipboardState();
+  const hotkeyStatus = useHotkeyState();
   const setActiveView = useAppStore((state) => state.setActiveView);
   const [section, setSection] = useState<SettingsSection>("appearance");
 
@@ -280,6 +284,41 @@ export function SettingsPanel() {
                 checked={config.clipboardPasteOnClick}
                 onCheckedChange={(checked) => void apply({ clipboardPasteOnClick: checked })}
               />
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2 rounded-lg border border-border/50 px-3 py-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <Label>呼出剪贴板弹窗的全局快捷键</Label>
+                <span className="text-xs text-muted-foreground">
+                  任意程序里按下即在光标旁弹出搜索面板；Enter 直接粘贴回当前窗口，失焦自动收起。点右侧按钮后直接按组合键即可改键。
+                </span>
+              </div>
+              <HotkeyRecorder
+                value={config.clipboardPopupShortcut}
+                status={hotkeyStatus}
+                onChange={(next) => apply({ clipboardPopupShortcut: next })}
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <span className="min-w-0 flex-1 leading-relaxed">
+                弹窗内：↑↓ 选择 · Enter 粘贴 · Shift+Enter 仅复制 · Tab 切换类型 · Ctrl+P 收藏 ·
+                Ctrl+Del 删除 · Alt+1…9 快选 · Esc 关闭
+              </span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-7 shrink-0 px-2 text-xs"
+                onClick={() => {
+                  void ipc.toggleClipboardPopup().catch((cause) => {
+                    toast.error(`打开弹窗失败：${String(cause)}`);
+                  });
+                }}
+              >
+                <Keyboard data-icon="inline-start" />
+                试一下弹窗
+              </Button>
             </div>
           </div>
 

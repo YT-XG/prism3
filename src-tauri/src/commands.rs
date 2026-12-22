@@ -8,6 +8,7 @@ use crate::bluetooth_battery::{self, BluetoothBattery, BluetoothBatteryState};
 use crate::clipboard::{self, ClipKindFilter, ClipState, ClipboardState};
 use crate::config::{AppConfig, AppState};
 use crate::error::{AppError, AppResult};
+use crate::hotkey::HotkeyStatus;
 use crate::mouse::{self, MouseBattery, MouseState};
 use crate::paste::{self, PasteOutcome};
 use crate::phone::{self, PhoneStatus};
@@ -50,6 +51,7 @@ pub fn set_config(
         != config.clipboard_retention_days
         || guard.clipboard_capture_images != config.clipboard_capture_images
         || guard.clipboard_paste_on_click != config.clipboard_paste_on_click;
+    let shortcut_changed = guard.clipboard_popup_shortcut != config.clipboard_popup_shortcut;
 
     *guard = config.clone();
     drop(guard);
@@ -64,6 +66,9 @@ pub fn set_config(
     }
     if clipboard_toggled || clipboard_settings_changed {
         clipboard::sync(&app, &config);
+    }
+    if shortcut_changed {
+        crate::hotkey::sync(&config.clipboard_popup_shortcut);
     }
     // BLE 的三个键上面已经被换回权威值，这里调用是为了让「配置改了 → 运行时跟着改」
     // 只有一条共享路径（见 `ble::sync_from_config`）。
@@ -86,6 +91,7 @@ pub fn reset_config(app: AppHandle, state: State<'_, AppState>) -> AppResult<App
     crate::sync_window_background(&app, default.theme);
     crate::autostart::sync(&app, &default);
     clipboard::sync(&app, &default);
+    crate::hotkey::sync(&default.clipboard_popup_shortcut);
     ble::sync_from_config(&app);
     Ok(default)
 }
@@ -891,4 +897,35 @@ pub async fn close_phone_boss_window(app: AppHandle) -> AppResult<bool> {
     })
     .await
     .map_err(|err| AppError::Other(format!("关闭老板模式悬浮窗任务异常：{err}")))?
+}
+
+// ------------------------------ 剪贴板快捷弹窗 / 全局快捷键 ------------------------------
+
+/// 全局快捷键的注册状态（设置页用：没生效时明确告诉用户原因）。
+#[tauri::command]
+pub fn get_hotkey_state() -> HotkeyStatus {
+    crate::hotkey::status()
+}
+
+/// 切换剪贴板弹窗（显示 / 隐藏），返回切换后的可见状态。
+///
+/// 走 `spawn_blocking`：极端情况下窗口还没预创建成功，现场建窗会等主线程，不能在
+/// 主线程上同步等自己。
+#[tauri::command]
+pub async fn toggle_clipboard_popup(app: AppHandle) -> AppResult<bool> {
+    tauri::async_runtime::spawn_blocking(move || crate::clipboard_popup::toggle(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("切换剪贴板弹窗任务异常：{err}")))?
+}
+
+/// 隐藏剪贴板弹窗（Esc / 点关闭按钮 / 粘贴后调用）。
+#[tauri::command]
+pub fn hide_clipboard_popup(app: AppHandle) {
+    crate::clipboard_popup::hide(&app);
+}
+
+/// 剪贴板弹窗当前是否可见（弹窗挂载时兜底对齐状态）。
+#[tauri::command]
+pub fn clipboard_popup_visible(app: AppHandle) -> bool {
+    crate::clipboard_popup::is_visible(&app)
 }

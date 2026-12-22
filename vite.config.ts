@@ -22,6 +22,7 @@ export default defineConfig(() => ({
       input: {
         main: path.resolve(import.meta.dirname, "index.html"),
         boss: path.resolve(import.meta.dirname, "boss.html"),
+        clipboardPopup: path.resolve(import.meta.dirname, "clipboard-popup.html"),
       },
     },
   },

@@ -152,6 +152,8 @@ export interface AppConfig {
   phoneSerial: string;
   /** 上次成功连上的无线调试地址（`ip:端口`）；空串 = 没连过。 */
   phoneWirelessAddr: string;
+  /** 全局快捷键呼出剪贴板弹窗（如 `Alt+V`）；空串表示禁用。 */
+  clipboardPopupShortcut: string;
   /** 是否记录剪贴板历史（文本 + 图片）。 */
   clipboardHistory: boolean;
   /** 剪贴板历史保留天数；`0` 表示永久保留。 */
@@ -287,6 +289,18 @@ export interface ClipEntryMeta {
   createdAt: number;
   /** 是否收藏（收藏的记录置顶显示，且不会被裁剪 / 清空）。 */
   pinned: boolean;
+}
+
+/**
+ * 全局快捷键的注册状态（与 Rust 侧 `HotkeyStatus` 一一对应）。
+ */
+export interface HotkeyStatus {
+  /** 期望生效的组合键；空串 = 禁用。 */
+  shortcut: string;
+  /** 是否已在系统里注册成功并生效。 */
+  registered: boolean;
+  /** 未生效的原因（被占用 / 无法解析）；`null` = 正常。 */
+  error: string | null;
 }
 
 /** 与 Rust 侧 `PasteOutcome` 一一对应。 */
@@ -445,6 +459,15 @@ export const ipc = {
   /** 展开 / 收起挂件上的数位板（窗口尺寸不变，只放开 / 剪回可点区域）。 */
   phoneBossSetExpanded: (expanded: boolean) =>
     invoke<void>("phone_boss_set_expanded", { expanded }),
+
+  // ---- 剪贴板快捷弹窗 / 全局快捷键 ----
+  clipboardPopupVisible: () => invoke<boolean>("clipboard_popup_visible"),
+  /** 切换剪贴板弹窗显示 / 隐藏，返回切换后的可见状态。 */
+  toggleClipboardPopup: () => invoke<boolean>("toggle_clipboard_popup"),
+  /** 隐藏剪贴板弹窗。 */
+  hideClipboardPopup: () => invoke<void>("hide_clipboard_popup"),
+  /** 全局快捷键注册状态。 */
+  getHotkeyState: () => invoke<HotkeyStatus>("get_hotkey_state"),
 
   // ---- 自动更新 ----
   getUpdateState: () => invoke<UpdateState>("get_update_state"),
