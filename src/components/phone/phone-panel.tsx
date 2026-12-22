@@ -161,6 +161,21 @@ export function PhonePanel() {
 
   const deviceLabel = device ? device.model || device.serial : "未连接";
 
+  // 「没就绪」的三种原因分别说清：一台都没有 / 无线或数据线掉成 offline / 等手机上点授权。
+  const hasDevices = (status?.devices.length ?? 0) > 0;
+  const wirelessLink = Boolean(device?.serial.includes(":"));
+  const offline = device?.state === "offline";
+  const notReadyTitle = !hasDevices ? "没检测到手机" : offline ? "手机连接已断开" : "等待手机授权";
+  const notReadyHint = !hasDevices
+    ? "插线并打开「开发者选项 → USB 调试」，或让手机连上电脑热点后再点「重新检测」自动重连无线。连接方式要选「传输文件（MTP）」——仅充电不会出现 ADB 接口。"
+    : offline
+      ? wirelessLink
+        ? "无线链路掉线了（adb 状态：offline）：手机休眠或重连热点后 TCP 连接会断。确认手机还连着电脑热点，点「重新检测」会自动重连；不行就到「无线」里重新连一次。"
+        : "数据线松了或被系统挂起（adb 状态：offline）：拔插一次数据线，再点「重新检测」。"
+      : `手机上会弹出「允许 USB 调试吗？」，勾选「一律允许」再点允许。没有弹窗就拔插一次数据线（无线连接则在手机上重新确认授权），或到开发者选项里点「撤销 USB 调试授权」再来一次。（当前状态：${
+          device?.state ?? "未知"
+        }）`;
+
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* 工具条：一行排开（设备状态 + 无线 / 老板模式 / 重新检测），与剪贴板工具条同款 */}
@@ -196,7 +211,7 @@ export function PhonePanel() {
           <Button
             size="icon-sm"
             variant="ghost"
-            onClick={() => void probe()}
+            onClick={() => void probe({ reconnect: true })}
             disabled={probing}
             aria-label="重新检测"
           >
@@ -215,7 +230,7 @@ export function PhonePanel() {
             icon={Smartphone}
             tone="busy"
             title="正在探测设备"
-            hint="首次会顺手拉起 adb server，可能要一两秒。"
+            hint="首次会顺手拉起 adb server，可能要一两秒；无线调试时还会自动在局域网里找手机，可能要几秒。"
           />
         ) : (
           <StatusCard
@@ -224,7 +239,12 @@ export function PhonePanel() {
             title="探测失败"
             hint={error ?? "没能读到 adb 与设备状态，点「重新检测」再试一次。"}
             actions={
-              <Button variant="outline" size="sm" onClick={() => void probe()} disabled={probing}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void probe({ reconnect: true })}
+                disabled={probing}
+              >
                 <RefreshCw className={cn(probing && "animate-spin")} />
                 重新检测
               </Button>
@@ -255,17 +275,16 @@ export function PhonePanel() {
         <StatusCard
           icon={Smartphone}
           tone="warn"
-          title={status.devices.length === 0 ? "没检测到手机" : "等待手机授权"}
-          hint={
-            status.devices.length === 0
-              ? "用数据线连上电脑、打开「开发者选项 → USB 调试」，连接方式选「传输文件（MTP）」——仅充电不会出现 ADB 接口。"
-              : `手机上会弹出「允许 USB 调试吗？」，勾选「一律允许」再点允许。没有弹窗就拔插一次数据线，或到开发者选项里点「撤销 USB 调试授权」再来一次。（当前状态：${
-                  device?.state ?? "未知"
-                }）`
-          }
+          title={notReadyTitle}
+          hint={notReadyHint}
           actions={
             <>
-              <Button variant="outline" size="sm" onClick={() => void probe()} disabled={probing}>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => void probe({ reconnect: true })}
+                disabled={probing}
+              >
                 <RefreshCw className={cn(probing && "animate-spin")} />
                 重新检测
               </Button>

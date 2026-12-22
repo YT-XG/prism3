@@ -988,6 +988,27 @@ fn list_devices(adb: &Path) -> Vec<PhoneDevice> {
     }
 }
 
+/// 纯函数：`adb devices` 里这个地址是否挂着一条「不是 device」的旧记录（`offline` / `unauthorized`）。
+fn has_stale_transport(devices: &[PhoneDevice], address: &str) -> bool {
+    devices
+        .iter()
+        .any(|device| device.serial == address && !device.authorized)
+}
+
+/// 连之前先清掉同地址的掉线残留。
+///
+/// 手机休眠 / 重连热点后 TCP 连接断了，adb 表里会留下 `192.168.x.x:5555 offline`；
+/// 这时直接 `adb connect` 只会回一句 `already connected to …` 却不重连，必须先 `disconnect`。
+/// 清理失败不拦截后续 connect（真正连不上时由 connect 的报错说明原因）。
+fn clear_stale_transport(adb: &Path, address: &str) {
+    if !has_stale_transport(&list_devices(adb), address) {
+        return;
+    }
+    log::info!("清理掉线残留后重连：{address}");
+    let args = vec!["disconnect".to_string(), address.to_string()];
+    let _ = run_process(adb, &args, Duration::from_secs(4));
+}
+
 /// 纯函数：把「设备列表 + 记住的地址」折成 UI 需要的现状（好测）。
 fn build_wireless_info(adb: &Path, devices: &[PhoneDevice], remembered: &str) -> WirelessInfo {
     // 串里带 `:` 的就是 TCP 设备（`adb devices` 对 USB 设备给的是纯序列号）。
@@ -1047,6 +1068,7 @@ pub fn wireless_info(app: &AppHandle) -> WirelessInfo {
 }
 
 fn run_connect(adb: &Path, address: &str) -> AppResult<()> {
+    clear_stale_transport(adb, address);
     let args = vec!["connect".to_string(), address.to_string()];
     let output = run_process(adb, &args, WIRELESS_TIMEOUT)?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
@@ -1237,6 +1259,7 @@ fn arp_neighbors() -> Vec<String> {
 
 /// 快速试一次连接：超时短、失败就是失败（发现流程要逐个试，不能每个都等 12 秒）。
 fn try_connect_fast(adb: &Path, address: &str) -> bool {
+    clear_stale_transport(adb, address);
     let args = vec!["connect".to_string(), address.to_string()];
     let Ok(output) = run_process(adb, &args, Duration::from_secs(3)) else {
         return false;
@@ -1540,6 +1563,18 @@ Interface: 192.168.137.1 --- 0x13
 ";
         assert_eq!(parse_arp_neighbors(en), vec!["192.168.137.99"]);
         assert!(parse_arp_neighbors("").is_empty());
+    }
+
+    #[test]
+    fn detects_stale_transport_for_reconnect() {
+        let devices = parse_devices(
+            "List of devices attached\n192.168.137.150:5555\toffline\n192.168.137.151:5555\tdevice\n",
+        );
+        // 掉线残留（offline）必须先 disconnect 再 connect，否则 adb 只回 already connected。
+        assert!(has_stale_transport(&devices, "192.168.137.150:5555"));
+        // 已授权的、表里没有的都不需要清理。
+        assert!(!has_stale_transport(&devices, "192.168.137.151:5555"));
+        assert!(!has_stale_transport(&devices, "192.168.137.99:5555"));
     }
 
     #[test]

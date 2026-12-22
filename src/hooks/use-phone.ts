@@ -73,10 +73,27 @@ export function usePhone() {
   const [installing, setInstalling] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const probe = useCallback(async () => {
+  /**
+   * 读一次 adb 设备状态。
+   *
+   * `reconnect` 为 true 时，如果没看到任何已授权的设备，会顺手走一遍无线自动发现
+   * （记住的地址 → mDNS → 邻居表）再读一次：手机休眠 / 重连热点之后 adb 的 TCP 链路
+   * 会掉成 `offline`，`adb devices` 自己不会重连，只有 `adb connect` 能把它接回来。
+   * 对话框关闭后的同步刷新不用带它（对话框里刚找过一轮，没必要再等一次扫描）。
+   */
+  const probe = useCallback(async (options?: { reconnect?: boolean }) => {
+    const reconnect = options?.reconnect ?? false;
     setProbing(true);
     try {
-      const next = await ipc.phoneStatus();
+      let next = await ipc.phoneStatus();
+      if (reconnect && next.adbFound && !next.devices.some((device) => device.authorized)) {
+        try {
+          await ipc.phoneWirelessDiscover();
+          next = await ipc.phoneStatus();
+        } catch {
+          // 局域网里没找到可连的手机：保留第一次探测的结果（页面照常提示怎么连）。
+        }
+      }
       setStatus(next);
       setError(next.error);
     } catch (cause) {
@@ -87,7 +104,7 @@ export function usePhone() {
   }, []);
 
   useEffect(() => {
-    void probe();
+    void probe({ reconnect: true });
   }, [probe]);
 
   /** 下载 platform-tools 并重新探测；返回是否成功（页面据此决定 toast 文案）。 */
