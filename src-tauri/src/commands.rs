@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::ble::{
     self, AncGradient, BatteryReading, BleCandidate, BleState, BleStateSnapshot, EqPreset,
@@ -668,6 +668,10 @@ pub async fn phone_wireless_pair(
 /// 老板模式悬浮窗的 label（前端 `boss.tsx` 按它渲染 `PhoneBossPanel`）。
 pub const PHONE_BOSS_LABEL: &str = "phone-boss";
 
+/// 显隐事件：前端据此决定是否轮询手机连接状态，并在每次展开前把挂件复位成收起态。
+pub const PHONE_BOSS_SHOWN_EVENT: &str = "phone-boss:shown";
+pub const PHONE_BOSS_HIDDEN_EVENT: &str = "phone-boss:hidden";
+
 /// 悬浮窗宽度（逻辑像素）：数位板 200 宽（比胶囊 124 宽，板子要够大才好划），四周各 `PHONE_BOSS_INSET` 的透明留白
 /// （投影贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上）。
 const PHONE_BOSS_WIDTH: f64 = 232.0;
@@ -776,12 +780,15 @@ fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
 /// 按需创建老板模式悬浮窗：透明、置顶、无边框、不占任务栏、**不抢焦点**
 /// （它是一块常年浮在别的窗口上面的小挂件，点按钮时也不该把用户正在用的窗口顶下去）。
 ///
-/// **直接以 `visible(true)` 创建**：早先的做法是 `visible(false)` + 事后 `show()`，
-/// 实测出现过「窗口建出来了、`show()` 却没生效」的隐形孤儿窗（之后每次点开关都拿它
-/// 再 `show()` 一次，永远打不开）。创建即可见没有这个中间态；万一失败也能直接拿到错误。
+/// **以 `visible(false)` 预创建（见 `init_phone_boss`）**：挂件是独立 WebView2，
+/// 现场新建再加载 `boss.html` 要好几秒，点「老板模式」后半天看不到按钮。
+/// 启动时先建好藏着，打开只是 `show()`，基本瞬时出现。
+///
+/// 唯一要注意的是旧版「建出来了但 show() 没生效」的隐形孤儿窗：`open_phone_boss_window`
+/// 会校验 `is_visible()`，失败时兜底销毁重建（`visible(true)`），不会停在假打开态。
 fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     let (x, y) = phone_boss_position(app);
-    let window = WebviewWindowBuilder::new(
+    WebviewWindowBuilder::new(
         app,
         PHONE_BOSS_LABEL,
         WebviewUrl::App("boss.html".into()),
@@ -798,7 +805,7 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
     .shadow(false)
     .focused(false)
     .focusable(false)
-    .visible(true)
+    .visible(false)
     .build()
     .map_err(|err| {
         // 这里必须留痕：`build()` 有可能**先建出原生窗口再失败**（WebView2 没挂上），
@@ -807,18 +814,24 @@ fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
         log::warn!("创建老板模式悬浮窗失败（窗口可能已被创建但不可用）：{err}");
         AppError::Other(format!("创建老板模式悬浮窗失败：{err}"))
     })?;
-    log::debug!(
-        "老板模式悬浮窗已创建：{}x{} @ ({x}, {y}) visible={:?}",
-        PHONE_BOSS_WIDTH,
-        PHONE_BOSS_HEIGHT,
-        window.is_visible()
-    );
-    // 建出来就是收起态：**先剪掉上面那块透明区**，否则它立刻变成一块压在桌面上的死区。
-    // 这一步失败不影响挂件本身能用，只记日志。
-    if let Err(cause) = apply_boss_hit_region(&window, false) {
-        log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+    // 建出来就是收起态：**先剪掉上面那块透明区**，否则它一旦可见就立刻变成一块压在桌面上的死区。
+    if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
+        if let Err(cause) = apply_boss_hit_region(&window, false) {
+            log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+        }
     }
+    log::debug!("老板模式悬浮窗已预创建（隐藏）@ ({x}, {y})");
     Ok(())
+}
+
+/// 启动时预创建隐藏的老板模式悬浮窗（幂等）。
+///
+/// 失败不致命：第一次打开时会再尝试现场创建（见 `open_phone_boss_window`）。
+pub fn init_phone_boss(app: &AppHandle) -> AppResult<()> {
+    if app.get_webview_window(PHONE_BOSS_LABEL).is_some() {
+        return Ok(());
+    }
+    build_phone_boss_window(app)
 }
 
 /// 老板模式悬浮窗是否已打开（手机页挂载时兜底拉取，与开关按钮保持一致）。
@@ -835,14 +848,13 @@ pub fn phone_boss_set_expanded(app: AppHandle, expanded: bool) -> AppResult<()> 
     set_phone_boss_expanded(&app, expanded)
 }
 
-/// 打开老板模式悬浮窗（不存在则现场创建），返回**真实的可见状态**。
+/// 打开老板模式悬浮窗（启动时已隐藏预创建，这里只负责定位 + `show()`），返回**真实的可见状态**。
 ///
-/// **为什么是 `async` + `spawn_blocking`**：`WebviewWindowBuilder::build` 会把创建请求
-/// 投递给主线程并等它完成，而同步 `#[tauri::command]` 本身就跑在主线程上——直接建就是
-/// 「主线程等自己」，整个应用冻住。运行期任何建/销毁窗口的路径都必须遵守这条。
+/// **为什么是 `async` + `spawn_blocking`**：`WebviewWindowBuilder::build` / `show()` 会把请求
+/// 投递给主线程并等它完成，而同步 `#[tauri::command]` 本身就跑在主线程上——直接调就是
+/// 「主线程等自己」，整个应用冻住。运行期任何建 / 显 / 隐窗口的路径都必须遵守这条。
 ///
 /// 刻意**不对主窗口做任何事**：这一键只是「多一个随手能按的息屏按钮」。
-/// 自愈：窗口存在但不可见（旧版本留下的隐形孤儿窗）就先销毁再建。
 #[tauri::command]
 pub async fn open_phone_boss_window(app: AppHandle) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || open_phone_boss_blocking(&app))
@@ -852,51 +864,109 @@ pub async fn open_phone_boss_window(app: AppHandle) -> AppResult<bool> {
 
 fn open_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
     log::debug!("打开老板模式悬浮窗");
-    if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
-        if window.is_visible().unwrap_or(false) {
-            return Ok(true);
-        }
-        log::debug!("老板模式悬浮窗存在但不可见，销毁后重建");
-        let _ = window.destroy();
+    // 正常情况下窗口在启动时就预创建好了（隐藏）；万一没有就现场建。
+    if app.get_webview_window(PHONE_BOSS_LABEL).is_none() {
+        build_phone_boss_window(app)?;
     }
-
-    build_phone_boss_window(app)?;
     let window = app
         .get_webview_window(PHONE_BOSS_LABEL)
         .ok_or_else(|| AppError::Other("老板模式悬浮窗创建后找不到窗口".into()))?;
+    if window.is_visible().unwrap_or(false) {
+        return Ok(true);
+    }
 
-    // 正常情况下 `visible(true)` 创建就已经可见；这里再兜一次（并验证真可见）。
+    // 每次打开都跟着光标重新落位（预创建时在哪个屏、之后可能已经换了显示器）。
+    let (x, y) = phone_boss_position(app);
+    let _ = window.set_size(tauri::LogicalSize::new(PHONE_BOSS_WIDTH, PHONE_BOSS_HEIGHT));
+    if let Err(err) = window.set_position(tauri::LogicalPosition::new(x, y)) {
+        log::warn!("定位老板模式悬浮窗失败：{err}");
+    }
+    // 每次打开都从收起态开始（region 对齐到底边一条）。
+    if let Err(cause) = apply_boss_hit_region(&window, false) {
+        log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+    }
+    window
+        .show()
+        .map_err(|err| AppError::Other(format!("显示老板模式悬浮窗失败：{err}")))?;
+
+    // 旧版遇到过「隐藏建窗 + show() 没生效」的隐形孤儿窗：这里校验真可见，
+    // 失败就销毁后用 visible(true) 重建一次兜底。
     if !window.is_visible().unwrap_or(false) {
-        window
-            .show()
-            .map_err(|err| AppError::Other(format!("显示老板模式悬浮窗失败：{err}")))?;
+        log::warn!("预创建的老板模式悬浮窗 show() 后仍不可见，销毁重建");
+        let _ = window.destroy();
+        build_visible_phone_boss_window(app)?;
+        let rebuilt = app
+            .get_webview_window(PHONE_BOSS_LABEL)
+            .ok_or_else(|| AppError::Other("老板模式悬浮窗重建后找不到窗口".into()))?;
+        if !rebuilt.is_visible().unwrap_or(false) {
+            return Err(AppError::Other(
+                "老板模式悬浮窗已创建但没能显示（可检查显示器 / 远程桌面会话）".into(),
+            ));
+        }
     }
-    let visible = window.is_visible().unwrap_or(false);
-    log::debug!("老板模式悬浮窗已打开 visible={visible}");
-    if !visible {
-        return Err(AppError::Other(
-            "老板模式悬浮窗已创建但没能显示（可检查显示器 / 远程桌面会话）".into(),
-        ));
+
+    let window = app
+        .get_webview_window(PHONE_BOSS_LABEL)
+        .unwrap_or(window);
+    if let Err(err) = window.emit(PHONE_BOSS_SHOWN_EVENT, ()) {
+        log::warn!("广播老板模式显示事件失败：{err}");
     }
+    log::debug!("老板模式悬浮窗已打开 @ ({x}, {y})");
     Ok(true)
 }
 
-/// 关闭老板模式悬浮窗：**销毁**而不只是隐藏（不常用，隐藏着的 WebView 白占内存）。
+/// 兜底：以 `visible(true)` 直接建出可见挂件（预创建窗口异常时的退路）。
+fn build_visible_phone_boss_window(app: &AppHandle) -> AppResult<()> {
+    let (x, y) = phone_boss_position(app);
+    WebviewWindowBuilder::new(app, PHONE_BOSS_LABEL, WebviewUrl::App("boss.html".into()))
+        .title("Prism3 挂件")
+        .position(x, y)
+        .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_HEIGHT)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .always_on_top(true)
+        .skip_taskbar(true)
+        .shadow(false)
+        .focused(false)
+        .focusable(false)
+        .visible(true)
+        .build()
+        .map_err(|err| AppError::Other(format!("创建老板模式悬浮窗失败：{err}")))?;
+    if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
+        if let Err(cause) = apply_boss_hit_region(&window, false) {
+            log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+        }
+    }
+    Ok(())
+}
+
+/// 关闭老板模式悬浮窗：**隐藏而不是销毁**。
 ///
-/// 同样必须离开主线程：`destroy()` 也要等主线程处理完（原因见上）。
+/// 窗口常驻（启动时预创建），右键退出只是藏起来，下次点「老板模式」`show()` 即出，
+/// 不用再等独立 WebView2 冷启动的几秒。隐藏时广播 `phone-boss:hidden`，前端据此停掉
+/// 连接状态轮询并把展开态复位。同样必须离开主线程（原因见上）。
 #[tauri::command]
 pub async fn close_phone_boss_window(app: AppHandle) -> AppResult<bool> {
     tauri::async_runtime::spawn_blocking(move || {
-        if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
-            if let Err(err) = window.destroy() {
-                log::warn!("销毁老板模式悬浮窗失败：{err}");
-                return Err(AppError::Other(format!("关闭老板模式悬浮窗失败：{err}")));
-            }
+        let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
+            return Ok(false);
+        };
+        if !window.is_visible().unwrap_or(false) {
+            return Ok(false);
         }
+        if let Err(err) = window.hide() {
+            log::warn!("隐藏老板模式悬浮窗失败：{err}");
+            return Err(AppError::Other(format!("关闭老板模式悬浮窗失败：{err}")));
+        }
+        if let Err(err) = window.emit(PHONE_BOSS_HIDDEN_EVENT, ()) {
+            log::warn!("广播老板模式隐藏事件失败：{err}");
+        }
+        log::debug!("老板模式悬浮窗已隐藏");
         Ok(false)
     })
     .await
-    .map_err(|err| AppError::Other(format!("关闭老板模式悬浮窗任务异常：{err}")))?
+    .map_err(|err| AppError::Other(format!("老板模式悬浮窗任务异常：{err}")))?
 }
 
 // ------------------------------ 剪贴板快捷弹窗 / 全局快捷键 ------------------------------

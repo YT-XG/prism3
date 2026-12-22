@@ -9,6 +9,7 @@ import {
   GripVertical,
   RefreshCw,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { debug as logDebug, error as logError } from "@tauri-apps/plugin-log";
 
@@ -134,11 +135,61 @@ export function PhoneBossPanel() {
     void logDebug("老板模式挂件已挂载");
   }, []);
 
-  // 持续盯住连接状态：挂载立即探一次，之后每 CONNECTION_POLL_MS 再探。
-// - 在线：重新填满序列号缓存；离线 / 出错态自动恢复成可点的「同步」；
-// - 离线：清掉缓存；除「正在同步」外一律切到「未连接」，断开后不用点一下才变灰。
-// 「正在同步」那一刻不抢状态：由 lock() 自己探测并给出结论（成功 / 未连接 / 重试）。
-useEffect(() => {
+  /** 挂件当前是否显示着（窗口启动时预创建为隐藏，常驻不销毁）。 */
+  const [active, setActive] = useState(false);
+
+  // 窗口常驻后台：只有显示出来才需要轮询手机状态，隐藏时停掉（别让隐藏窗口每 1.5 秒
+  // 拉起一次 adb）。显隐由 Rust 侧广播事件，挂载时再兜底对齐一次真实可见状态。
+  useEffect(() => {
+    let alive = true;
+    let unlistenShown: (() => void) | undefined;
+    let unlistenHidden: (() => void) | undefined;
+
+    void listen("phone-boss:shown", () => {
+      if (!alive) return;
+      setActive(true);
+    }).then((off) => {
+      if (alive) unlistenShown = off;
+      else off();
+    });
+
+    void listen("phone-boss:hidden", () => {
+      if (!alive) return;
+      // 隐藏即复位：下次打开一定从收起态、未连接探测前的初始态开始。
+      if (collapseTimerRef.current !== undefined) {
+        window.clearTimeout(collapseTimerRef.current);
+        collapseTimerRef.current = undefined;
+      }
+      serialRef.current = null;
+      setExpanded(false);
+      setGesture(null);
+      setPhase("idle");
+      setActive(false);
+    }).then((off) => {
+      if (alive) unlistenHidden = off;
+      else off();
+    });
+
+    void ipc
+      .phoneBossState()
+      .then((visible) => {
+        if (alive && visible) setActive(true);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      alive = false;
+      unlistenShown?.();
+      unlistenHidden?.();
+    };
+  }, []);
+
+  // 持续盯住连接状态：显示期间立即探一次，之后每 CONNECTION_POLL_MS 再探。
+  // - 在线：重新填满序列号缓存；离线 / 出错态自动恢复成可点的「同步」；
+  // - 离线：清掉缓存；除「正在同步」外一律切到「未连接」，断开后不用点一下才变灰。
+  // 「正在同步」那一刻不抢状态：由 lock() 自己探测并给出结论（成功 / 未连接 / 重试）。
+  useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     let inFlight = false;
 
@@ -168,7 +219,7 @@ useEffect(() => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [active]);
 
   const schedule = (next: Phase) => {
     if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
