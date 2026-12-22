@@ -2,10 +2,10 @@ import { create } from "zustand";
 
 import { ipc, type AppConfig } from "@/lib/ipc";
 
-export type AppView = "clipboard" | "devices" | "settings";
+export type AppView = "clipboard" | "devices" | "phone" | "settings";
 
 const VIEW_STORAGE_KEY = "prism3:active-view";
-const VIEWS: AppView[] = ["clipboard", "devices", "settings"];
+const VIEWS: AppView[] = ["clipboard", "devices", "phone", "settings"];
 
 function readStoredView(): AppView {
   try {

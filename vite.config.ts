@@ -16,6 +16,16 @@ export default defineConfig(() => ({
     },
   },
 
+  // 主窗口与老板模式悬浮窗各有 HTML 入口；多页必须在 build 中声明，否则 dist 里缺少 boss.html。
+  build: {
+    rollupOptions: {
+      input: {
+        main: path.resolve(import.meta.dirname, "index.html"),
+        boss: path.resolve(import.meta.dirname, "boss.html"),
+      },
+    },
+  },
+
   // Vite options tailored for Tauri development
   clearScreen: false,
   server: {

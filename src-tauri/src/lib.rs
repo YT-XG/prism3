@@ -8,6 +8,7 @@ mod db;
 mod error;
 mod mouse;
 mod paste;
+mod phone;
 mod repo;
 mod tray;
 mod updater;
@@ -56,6 +57,8 @@ pub fn run() {
         // 主窗口什么时候显示只由本文件（`setup`）与 `tray.rs`（点托盘）决定。
         .plugin(
             tauri_plugin_window_state::Builder::default()
+                // 老板模式悬浮窗的几何由命令自行决定，且不应被恢复为可见。
+                .with_denylist(&[commands::PHONE_BOSS_LABEL])
                 .with_state_flags(
                     tauri_plugin_window_state::StateFlags::all()
                         & !tauri_plugin_window_state::StateFlags::VISIBLE,
@@ -63,6 +66,8 @@ pub fn run() {
                 .build(),
         )
         .plugin(tauri_plugin_opener::init())
+        // 设置页「指定 adb.exe」用的系统文件选择框（仅主窗口有 dialog 权限）。
+        .plugin(tauri_plugin_dialog::init())
         // 开机自启（Windows 即 HKCU 的 Run 项）；真正的注册由 `autostart::sync` 按配置执行。
         // 启动项带 `--autostart` 参数：`setup` 据此判断本次是开机拉起，只驻留托盘不弹主窗口。
         .plugin(tauri_plugin_autostart::init(
@@ -211,7 +216,27 @@ pub fn run() {
             commands::cancel_update,
             commands::install_update,
             commands::open_update_installer,
-            commands::open_update_download_url
+            commands::open_update_download_url,
+            commands::phone_status,
+            commands::phone_install_adb,
+            commands::phone_select_device,
+            commands::phone_screencap,
+            commands::phone_tap,
+            commands::phone_swipe,
+            commands::phone_key,
+            commands::phone_swipe_vertical,
+            commands::phone_pad_swipe,
+            commands::phone_lock,
+            commands::phone_wireless_info,
+            commands::phone_wireless_enable,
+            commands::phone_wireless_discover,
+            commands::phone_wireless_connect,
+            commands::phone_wireless_disconnect,
+            commands::phone_wireless_pair,
+            commands::phone_boss_state,
+            commands::phone_boss_set_expanded,
+            commands::open_phone_boss_window,
+            commands::close_phone_boss_window
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

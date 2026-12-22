@@ -1,4 +1,10 @@
-import { ClipboardList, MonitorSmartphone, Settings, type LucideIcon } from "lucide-react";
+import {
+  ClipboardList,
+  MonitorSmartphone,
+  Settings,
+  Smartphone,
+  type LucideIcon,
+} from "lucide-react";
 
 import type { AppView } from "@/stores/app-store";
 
@@ -30,6 +36,13 @@ export const APPS: AppDef[] = [
     icon: MonitorSmartphone,
   },
   {
+    id: "phone",
+    label: "手机",
+    title: "手机",
+    description: "数位板触控、按键与老板模式",
+    icon: Smartphone,
+  },
+  {
     id: "settings",
     label: "设置",
     title: "设置",
@@ -47,4 +60,4 @@ export function appDef(id: AppView): AppDef {
 }
 
 /** 顶栏主导航的页面（设置单独放右上角齿轮）。 */
-export const NAV_IDS: AppView[] = ["clipboard", "devices"];
+export const NAV_IDS: AppView[] = ["clipboard", "devices", "phone"];

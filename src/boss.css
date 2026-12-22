@@ -1,0 +1,15 @@
+@import "./index.css";
+
+/*
+ * 老板模式悬浮窗是透明无边框窗口：未分层规则优先于 `@layer base` 里 body 的底色，
+ * 保证透明区域真正透明（Windows 上依赖 alpha=0）。
+ */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  user-select: none;
+}

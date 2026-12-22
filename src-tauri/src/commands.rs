@@ -1,4 +1,4 @@
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 use crate::ble::{
     self, AncGradient, BatteryReading, BleCandidate, BleState, BleStateSnapshot, EqPreset,
@@ -10,6 +10,7 @@ use crate::config::{AppConfig, AppState};
 use crate::error::{AppError, AppResult};
 use crate::mouse::{self, MouseBattery, MouseState};
 use crate::paste::{self, PasteOutcome};
+use crate::phone::{self, PhoneStatus};
 use crate::updater::{self, UpdateSnapshot};
 use crate::wireless::{self, WirelessBattery, WirelessState};
 
@@ -498,4 +499,396 @@ pub fn open_update_installer(app: AppHandle) -> AppResult<()> {
 #[tauri::command]
 pub fn open_update_download_url(app: AppHandle) -> AppResult<()> {
     updater::open_download_url(&app)
+}
+
+// ------------------------------ 手机（Android / adb） ------------------------------
+
+/// 探测 adb 与已连接设备（手机页挂载时调一次，之后靠「刷新」）。
+///
+/// 可能现场拉起 adb server（首次 1–2 秒），因此走 `async` 不占 UI 线程。
+#[tauri::command(async)]
+pub fn phone_status(app: AppHandle) -> PhoneStatus {
+    phone::status(&app)
+}
+
+/// 一键下载并解压 platform-tools（约 8 MB），装好后立刻重新探测。
+///
+/// 下载与解压都是阻塞的（reqwest blocking + 系统 `tar.exe`），放到阻塞线程池执行；
+/// 失败原样冒到前端（页面据此显示「下载失败」而不是永远转圈）。
+#[tauri::command]
+pub async fn phone_install_adb(app: AppHandle) -> AppResult<PhoneStatus> {
+    tauri::async_runtime::spawn_blocking(move || {
+        phone::install_platform_tools(&app)?;
+        Ok(phone::status(&app))
+    })
+    .await
+    .map_err(|err| AppError::Other(format!("下载 platform-tools 的任务异常：{err}")))?
+}
+
+/// 记住选中的设备（写 `phoneSerial`，下次打开手机页直接选中它）。
+#[tauri::command]
+pub fn phone_select_device(app: AppHandle, serial: String) -> AppResult<()> {
+    phone::select_device(&app, &serial)
+}
+
+/// 截一张 PNG 原图。返回 `tauri::ipc::Response`：前端拿到的是 `ArrayBuffer`，
+/// 不经过 base64（一帧 1–3 MB，编码一次要多花 1/3 的带宽与一次大字符串分配）。
+#[tauri::command(async)]
+pub fn phone_screencap(app: AppHandle, serial: String) -> AppResult<tauri::ipc::Response> {
+    let bytes = phone::screencap(&app, &serial)?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// 在设备坐标上点一下。
+#[tauri::command(async)]
+pub fn phone_tap(app: AppHandle, serial: String, x: i32, y: i32) -> AppResult<()> {
+    phone::tap(&app, &serial, x, y)
+}
+
+/// 从 `(from_x, from_y)` 滑到 `(to_x, to_y)`，`duration_ms` 是滑动时长。
+#[tauri::command(async)]
+pub fn phone_swipe(
+    app: AppHandle,
+    serial: String,
+    from_x: i32,
+    from_y: i32,
+    to_x: i32,
+    to_y: i32,
+    duration_ms: u32,
+) -> AppResult<()> {
+    phone::swipe(&app, &serial, (from_x, from_y), (to_x, to_y), duration_ms)
+}
+
+/// 发送一个白名单里的按键（`back` / `home` / `recents` / `power` / `wake` / `volumeUp` …）。
+#[tauri::command(async)]
+pub fn phone_key(app: AppHandle, serial: String, key: phone::PhoneKey) -> AppResult<()> {
+    phone::key(&app, &serial, key)
+}
+
+/// 老板模式挂件：在画面中央竖滑（`up` = 从下往上，`down` = 从上往下）。
+#[tauri::command(async)]
+pub fn phone_swipe_vertical(
+    app: AppHandle,
+    serial: String,
+    direction: phone::SwipeDirection,
+) -> AppResult<()> {
+    phone::swipe_vertical(&app, &serial, direction)
+}
+
+/// 数位板手势：`dx` / `dy` 是归一化位移（拖动距离 ÷ 板面尺寸，范围 −1…1），
+/// 后端按屏幕尺寸换算成一次 `input swipe`（方向与手指一致）。
+#[tauri::command(async)]
+pub fn phone_pad_swipe(
+    app: AppHandle,
+    serial: String,
+    dx: f64,
+    dy: f64,
+    duration_ms: u32,
+) -> AppResult<()> {
+    phone::pad_swipe(&app, &serial, dx, dy, duration_ms)
+}
+
+/// 锁屏（先 `KEYCODE_SLEEP`，不生效才退到电源键），返回一句可展示的结果说明。
+#[tauri::command(async)]
+pub fn phone_lock(app: AppHandle, serial: String) -> AppResult<String> {
+    phone::lock(&app, &serial)
+}
+
+/// 无线调试现状。**只读**（`adb devices` + 两条 getprop/ip），可以放心轮询。
+///
+/// 永远返回结构体、不报错：没有 adb / 没连 Wi-Fi / 没设备都只是字段为 None，
+/// 界面上比「弹一个错误」更好用。
+#[tauri::command]
+pub async fn phone_wireless_info(app: AppHandle) -> phone::WirelessInfo {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_info(&app))
+        .await
+        .unwrap_or_default()
+}
+
+/// 一键切无线：把 adbd 切到 TCP（固定 5555）并立刻连上。
+///
+/// 需要 USB 那条还在（要它读手机的 Wi-Fi 地址、并下 `adb tcpip` 指令）。
+#[tauri::command]
+pub async fn phone_wireless_enable(app: AppHandle) -> AppResult<phone::WirelessInfo> {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_enable(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("无线调试任务异常：{err}")))?
+}
+
+/// 自动发现并连上手机（记住的地址 → mDNS 广播 → 局域网邻居表），不用手填 IP。
+#[tauri::command]
+pub async fn phone_wireless_discover(app: AppHandle) -> AppResult<phone::WirelessInfo> {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_discover(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("无线调试任务异常：{err}")))?
+}
+
+/// 手动连接一个已知地址（`ip:端口`）。
+#[tauri::command]
+pub async fn phone_wireless_connect(
+    app: AppHandle,
+    address: String,
+) -> AppResult<phone::WirelessInfo> {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_connect(&app, &address))
+        .await
+        .map_err(|err| AppError::Other(format!("无线调试任务异常：{err}")))?
+}
+
+/// 断开无线连接（USB 那条不受影响）。
+#[tauri::command]
+pub async fn phone_wireless_disconnect(
+    app: AppHandle,
+    address: String,
+) -> AppResult<phone::WirelessInfo> {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_disconnect(&app, &address))
+        .await
+        .map_err(|err| AppError::Other(format!("无线调试任务异常：{err}")))?
+}
+
+/// Android 11+「无线调试」配对（`adb tcpip` 走不通的机型才需要）。
+#[tauri::command]
+pub async fn phone_wireless_pair(
+    app: AppHandle,
+    address: String,
+    code: String,
+) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || phone::wireless_pair(&app, &address, &code))
+        .await
+        .map_err(|err| AppError::Other(format!("无线调试任务异常：{err}")))?
+}
+
+// ------------------------------ 手机「老板模式」悬浮窗 ------------------------------
+
+/// 老板模式悬浮窗的 label（前端 `boss.tsx` 按它渲染 `PhoneBossPanel`）。
+pub const PHONE_BOSS_LABEL: &str = "phone-boss";
+
+/// 悬浮窗宽度（逻辑像素）：数位板 200 宽（比胶囊 124 宽，板子要够大才好划），四周各 `PHONE_BOSS_INSET` 的透明留白
+/// （投影贴着窗口边缘就会被裁掉，挂件看起来就会「贴」在桌面上）。
+const PHONE_BOSS_WIDTH: f64 = 232.0;
+/// 窗口高度**恒为展开态**：内容靠底对齐，窗口本身从不改尺寸。
+///
+/// 早先按状态改窗口高度，两次 Win32 调用之间会有一帧「新尺寸 + 旧位置」，贴底的
+/// 胶囊先往下掉、再被挪回来——用户看到的就是「展开时按钮闪一下」。现在一次建到最大，
+/// 长短短全交给前端 CSS 过渡，这一整类时序问题就没有了。
+const PHONE_BOSS_HEIGHT: f64 = 300.0;
+/// 收起态「可点」的那一条（从窗口底边往上量）：留白 16 + 胶囊 40 + 间距 6 + 箭头 16
+/// + 间距 6 + 留白 16 = 100。
+///
+/// 上面剩下的 200px 是给展开态预留的透明区，收起时用 `SetWindowRgn` 从窗口里剪掉：
+/// 不剪就是一块 232×200 的死区，压在桌面 / 别的窗口上、把鼠标点击全吃掉。
+const PHONE_BOSS_LIVE_HEIGHT: f64 = 100.0;
+/// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
+const PHONE_BOSS_INSET: f64 = 16.0;
+/// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。
+const PHONE_BOSS_MARGIN_RIGHT: f64 = 28.0;
+const PHONE_BOSS_MARGIN_BOTTOM: f64 = 96.0;
+
+/// 默认落位：光标所在那块屏的右下角（多屏时出现在鼠标那一块）。
+fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
+    let Some(monitor) = app
+        .cursor_position()
+        .ok()
+        .and_then(|cursor| app.monitor_from_point(cursor.x, cursor.y).ok().flatten())
+        .or_else(|| app.primary_monitor().ok().flatten())
+    else {
+        // 拿不到显示器信息时按 1080p 右下角兜底（几乎不会发生）。
+        return (
+            1920.0 - PHONE_BOSS_WIDTH - PHONE_BOSS_MARGIN_RIGHT,
+            1080.0 - PHONE_BOSS_HEIGHT - PHONE_BOSS_MARGIN_BOTTOM,
+        );
+    };
+
+    let scale = monitor.scale_factor();
+    let origin_x = monitor.position().x as f64 / scale;
+    let origin_y = monitor.position().y as f64 / scale;
+    let width = monitor.size().width as f64 / scale;
+    let height = monitor.size().height as f64 / scale;
+    // 留白是给**胶囊**算的，窗口比胶囊大一圈（四周各 `PHONE_BOSS_INSET`），这里减掉。
+    // 窗口高度恒为 `PHONE_BOSS_HEIGHT`，所以纵坐标按整窗算：底边照样落在
+    // 「任务栏上方 `PHONE_BOSS_MARGIN_BOTTOM`」那条线上。
+    (
+        origin_x + width - PHONE_BOSS_WIDTH - (PHONE_BOSS_MARGIN_RIGHT - PHONE_BOSS_INSET),
+        origin_y + height - PHONE_BOSS_HEIGHT - (PHONE_BOSS_MARGIN_BOTTOM - PHONE_BOSS_INSET),
+    )
+}
+
+/// 把挂件的**可点区域**（窗口 region）对齐到当前状态：收起时只留底边那一条。
+///
+/// 为什么是 `SetWindowRgn` 而不是 `ignore_cursor_events`：后者是整窗开关，一打开连
+/// 按钮都点不到；region 既剪渲染也剪命中测试，剪掉的那片透明区直接穿透到桌面。
+/// （顶层的 `WM_NCHITTEST` 返回 `HTTRANSPARENT` 那套在这里没用——窗口里铺着 WebView2
+/// 子窗口，命中测试先落在子窗口上，它一律回 `HTCLIENT`，父窗口根本没被问到。）
+#[cfg(windows)]
+fn apply_boss_hit_region(window: &tauri::WebviewWindow, expanded: bool) -> AppResult<()> {
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
+
+    let scale = window.scale_factor()?;
+    let width = (PHONE_BOSS_WIDTH * scale).round() as i32;
+    let height = (PHONE_BOSS_HEIGHT * scale).round() as i32;
+    let live = if expanded {
+        height
+    } else {
+        (PHONE_BOSS_LIVE_HEIGHT * scale).round() as i32
+    };
+
+    // region 的坐标是窗口坐标（无边框窗口里与客户区一致），从底边往上量。
+    let region = unsafe { CreateRectRgn(0, height - live, width, height) };
+    if region.is_invalid() {
+        return Err(AppError::Other("创建挂件可点区域失败".into()));
+    }
+    // SAFETY: hwnd 属于本进程持有的窗口；SetWindowRgn 之后 region 归系统所有，不能再删。
+    let outcome = unsafe { SetWindowRgn(HWND(window.hwnd()?.0), Some(region), true) };
+    if outcome == 0 {
+        unsafe {
+            let _ = DeleteObject(region.into());
+        }
+        return Err(AppError::Other("设置挂件可点区域失败".into()));
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn apply_boss_hit_region(_window: &tauri::WebviewWindow, _expanded: bool) -> AppResult<()> {
+    Ok(())
+}
+
+/// 展开 / 收起数位板：**窗口尺寸不动**，只把可点区域从「底边一条」放开到整窗
+/// （或反过来剪回去）。真正的长短动效由前端 CSS 过渡负责。
+fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
+    let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
+        return Err(AppError::Other("老板模式悬浮窗不在，无法展开".into()));
+    };
+    apply_boss_hit_region(&window, expanded)?;
+    log::debug!(
+        "老板模式挂件可点区域：{}（整窗 {PHONE_BOSS_WIDTH}×{PHONE_BOSS_HEIGHT}）",
+        if expanded { "整窗" } else { "仅底边一条" }
+    );
+    Ok(())
+}
+
+/// 按需创建老板模式悬浮窗：透明、置顶、无边框、不占任务栏、**不抢焦点**
+/// （它是一块常年浮在别的窗口上面的小挂件，点按钮时也不该把用户正在用的窗口顶下去）。
+///
+/// **直接以 `visible(true)` 创建**：早先的做法是 `visible(false)` + 事后 `show()`，
+/// 实测出现过「窗口建出来了、`show()` 却没生效」的隐形孤儿窗（之后每次点开关都拿它
+/// 再 `show()` 一次，永远打不开）。创建即可见没有这个中间态；万一失败也能直接拿到错误。
+fn build_phone_boss_window(app: &AppHandle) -> AppResult<()> {
+    let (x, y) = phone_boss_position(app);
+    let window = WebviewWindowBuilder::new(
+        app,
+        PHONE_BOSS_LABEL,
+        WebviewUrl::App("boss.html".into()),
+    )
+    // 标题保持中性：这个窗口不在任务栏 / Alt+Tab 里，但 Win+Tab 之类仍可能露出标题。
+    .title("Prism3 挂件")
+    .position(x, y)
+    .inner_size(PHONE_BOSS_WIDTH, PHONE_BOSS_HEIGHT)
+    .resizable(false)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .shadow(false)
+    .focused(false)
+    .focusable(false)
+    .visible(true)
+    .build()
+    .map_err(|err| {
+        // 这里必须留痕：`build()` 有可能**先建出原生窗口再失败**（WebView2 没挂上），
+        // 窗口会留在屏幕上一片空白，前端只看到一句 toast——只看界面根本判断不出是
+        // WebView 没起来还是渲染出错。
+        log::warn!("创建老板模式悬浮窗失败（窗口可能已被创建但不可用）：{err}");
+        AppError::Other(format!("创建老板模式悬浮窗失败：{err}"))
+    })?;
+    log::debug!(
+        "老板模式悬浮窗已创建：{}x{} @ ({x}, {y}) visible={:?}",
+        PHONE_BOSS_WIDTH,
+        PHONE_BOSS_HEIGHT,
+        window.is_visible()
+    );
+    // 建出来就是收起态：**先剪掉上面那块透明区**，否则它立刻变成一块压在桌面上的死区。
+    // 这一步失败不影响挂件本身能用，只记日志。
+    if let Err(cause) = apply_boss_hit_region(&window, false) {
+        log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
+    }
+    Ok(())
+}
+
+/// 老板模式悬浮窗是否已打开（手机页挂载时兜底拉取，与开关按钮保持一致）。
+#[tauri::command]
+pub fn phone_boss_state(app: AppHandle) -> bool {
+    app.get_webview_window(PHONE_BOSS_LABEL)
+        .map(|window| window.is_visible().unwrap_or(false))
+        .unwrap_or(false)
+}
+
+/// 展开 / 收起挂件上的数位板（窗口尺寸不变，只放开 / 剪回可点区域）。
+#[tauri::command(async)]
+pub fn phone_boss_set_expanded(app: AppHandle, expanded: bool) -> AppResult<()> {
+    set_phone_boss_expanded(&app, expanded)
+}
+
+/// 打开老板模式悬浮窗（不存在则现场创建），返回**真实的可见状态**。
+///
+/// **为什么是 `async` + `spawn_blocking`**：`WebviewWindowBuilder::build` 会把创建请求
+/// 投递给主线程并等它完成，而同步 `#[tauri::command]` 本身就跑在主线程上——直接建就是
+/// 「主线程等自己」，整个应用冻住。运行期任何建/销毁窗口的路径都必须遵守这条。
+///
+/// 刻意**不对主窗口做任何事**：这一键只是「多一个随手能按的息屏按钮」。
+/// 自愈：窗口存在但不可见（旧版本留下的隐形孤儿窗）就先销毁再建。
+#[tauri::command]
+pub async fn open_phone_boss_window(app: AppHandle) -> AppResult<bool> {
+    tauri::async_runtime::spawn_blocking(move || open_phone_boss_blocking(&app))
+        .await
+        .map_err(|err| AppError::Other(format!("老板模式悬浮窗任务异常：{err}")))?
+}
+
+fn open_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
+    log::debug!("打开老板模式悬浮窗");
+    if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
+        if window.is_visible().unwrap_or(false) {
+            return Ok(true);
+        }
+        log::debug!("老板模式悬浮窗存在但不可见，销毁后重建");
+        let _ = window.destroy();
+    }
+
+    build_phone_boss_window(app)?;
+    let window = app
+        .get_webview_window(PHONE_BOSS_LABEL)
+        .ok_or_else(|| AppError::Other("老板模式悬浮窗创建后找不到窗口".into()))?;
+
+    // 正常情况下 `visible(true)` 创建就已经可见；这里再兜一次（并验证真可见）。
+    if !window.is_visible().unwrap_or(false) {
+        window
+            .show()
+            .map_err(|err| AppError::Other(format!("显示老板模式悬浮窗失败：{err}")))?;
+    }
+    let visible = window.is_visible().unwrap_or(false);
+    log::debug!("老板模式悬浮窗已打开 visible={visible}");
+    if !visible {
+        return Err(AppError::Other(
+            "老板模式悬浮窗已创建但没能显示（可检查显示器 / 远程桌面会话）".into(),
+        ));
+    }
+    Ok(true)
+}
+
+/// 关闭老板模式悬浮窗：**销毁**而不只是隐藏（不常用，隐藏着的 WebView 白占内存）。
+///
+/// 同样必须离开主线程：`destroy()` 也要等主线程处理完（原因见上）。
+#[tauri::command]
+pub async fn close_phone_boss_window(app: AppHandle) -> AppResult<bool> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) {
+            if let Err(err) = window.destroy() {
+                log::warn!("销毁老板模式悬浮窗失败：{err}");
+                return Err(AppError::Other(format!("关闭老板模式悬浮窗失败：{err}")));
+            }
+        }
+        Ok(false)
+    })
+    .await
+    .map_err(|err| AppError::Other(format!("关闭老板模式悬浮窗任务异常：{err}")))?
 }

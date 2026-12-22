@@ -57,6 +57,14 @@ pub struct AppConfig {
     pub ble_active_address: Option<String>,
     /// 已知的耳机设备列表（缓存的名字 + 最近连接时间）。
     pub ble_devices: Vec<BleDeviceEntry>,
+    /// 手动指定的 adb.exe 路径（见 `phone.rs`）；空串表示自动探测
+    /// （应用内下载的 platform-tools → PATH → Android SDK）。
+    pub phone_adb_path: String,
+    /// 手机页上次选中的设备序列号；空串表示还没选过（每次自动挑第一台已授权的）。
+    pub phone_serial: String,
+    /// 上次成功连上的无线调试地址（`ip:端口`）；空串表示没连过。
+    /// 只用于「一键重连」与地址预填，**不自动发起连接**。
+    pub phone_wireless_addr: String,
     /// 是否记录剪贴板历史（文本 + 图片，见 `clipboard.rs`）；**默认开启**。
     pub clipboard_history: bool,
     /// 剪贴板历史的保留天数；`0` 表示永久保留。
@@ -80,6 +88,9 @@ impl Default for AppConfig {
             ble_auto_connect: false,
             ble_active_address: None,
             ble_devices: Vec::new(),
+            phone_adb_path: String::new(),
+            phone_serial: String::new(),
+            phone_wireless_addr: String::new(),
             clipboard_history: true,
             clipboard_retention_days: 30,
             clipboard_capture_images: true,
@@ -192,6 +203,22 @@ mod tests {
         );
         assert_eq!(config.ble_devices[0].last_connected_at, Some(7));
         assert!(!config.ble_devices[0].adaptive_anc);
+    }
+
+    #[test]
+    fn phone_keys_are_camel_case_and_default_to_auto_detect() {
+        // 前端按这三个键名读写手机页设置（与 `AppConfig` 的 camelCase 约定一致）。
+        let value = serde_json::to_value(AppConfig::default()).expect("配置应当可序列化");
+        assert_eq!(value["phoneAdbPath"], "");
+        assert_eq!(value["phoneSerial"], "");
+        assert_eq!(value["phoneWirelessAddr"], "");
+
+        // 老配置里没有它们：回落到空串 = 自动探测 adb、每次自动挑设备。
+        let config: AppConfig =
+            serde_json::from_str(r#"{"theme":"dark"}"#).expect("老配置应当可读");
+        assert!(config.phone_adb_path.is_empty());
+        assert!(config.phone_serial.is_empty());
+        assert!(config.phone_wireless_addr.is_empty());
     }
 
     #[test]

@@ -71,6 +71,62 @@ export interface BluetoothBattery {
   connected: boolean;
 }
 
+/** 一台通过 adb 看到的 Android 设备（与 Rust 侧 `PhoneDevice` 一一对应）。 */
+export interface PhoneDevice {
+  serial: string;
+  state: string;
+  /** 设备型号（`devices -l` 的 `model:`）；取不到时为空串。 */
+  model: string;
+  product: string;
+  authorized: boolean;
+}
+
+/** 手机页需要的环境信息（与 Rust 侧 `PhoneStatus` 一一对应）。 */
+export interface PhoneStatus {
+  adbFound: boolean;
+  adbPath: string;
+  /** adb 来源：`config` / `bundled` / `path` / `sdk`；没找到时为空串。 */
+  adbSource: string;
+  devices: PhoneDevice[];
+  /** 应该使用的设备序列号；`null` = 一台都没有。 */
+  selected: string | null;
+  /** 本次探测的失败原因；成功时为 `null`。 */
+  error: string | null;
+}
+
+/**
+ * 无线调试（adb over Wi-Fi）现状，与 Rust 侧 `WirelessInfo` 一一对应。
+ */
+export interface WirelessInfo {
+  /** 当前 USB 连着的那台（切换无线要它）。 */
+  usbSerial: string | null;
+  /** 手机 `wlan0` 的局域网地址；走移动数据时为 `null`。 */
+  ip: string | null;
+  /** adbd 是否已监听 TCP；`null` = 还在 USB 模式。 */
+  tcpPort: number | null;
+  /** `adb devices` 里已有 `ip:端口` 且为 `device`。 */
+  connected: boolean;
+  /** 建议连的地址（已连接 → 上次记住 → `ip:5555`）。 */
+  address: string | null;
+}
+
+/** 手机页可以发送的按键（与 Rust 侧 `PhoneKey` 一一对应，后端只认白名单）。 */
+export type PhoneKey =
+  | "back"
+  | "home"
+  | "recents"
+  | "power"
+  | "wake"
+  | "sleep"
+  | "volumeUp"
+  | "volumeDown";
+
+/**
+ * 老板挂件上的竖滑方向（与 Rust 侧 `SwipeDirection` 一一对应）。
+ * `up` = 手指从下往上，`down` = 从上往下。
+ */
+export type SwipeDirection = "up" | "down";
+
 /** 与 Rust 侧 `AppConfig` 一一对应。 */
 export interface AppConfig {
   theme: Theme;
@@ -90,6 +146,12 @@ export interface AppConfig {
   bleActiveAddress: string | null;
   /** 已记住的耳机列表（整份写回配置，由 Rust 侧检测变化后重同步会话）。 */
   bleDevices: BleDeviceEntry[];
+  /** 手动指定的 adb.exe 路径；空串表示自动探测。 */
+  phoneAdbPath: string;
+  /** 手机页上次选中的设备序列号；空串 = 还没选过。 */
+  phoneSerial: string;
+  /** 上次成功连上的无线调试地址（`ip:端口`）；空串 = 没连过。 */
+  phoneWirelessAddr: string;
   /** 是否记录剪贴板历史（文本 + 图片）。 */
   clipboardHistory: boolean;
   /** 剪贴板历史保留天数；`0` 表示永久保留。 */
@@ -319,6 +381,70 @@ export const ipc = {
     invoke<void>("set_clipboard_pinned", { id, pinned }),
   clearClipboardHistory: () => invoke<void>("clear_clipboard_history"),
   pruneClipboardHistory: () => invoke<void>("prune_clipboard_history"),
+
+  // ---- 手机（Android / adb） ----
+  /** 探测 adb 与已连接手机（手机页挂载、点「刷新」、下载完 adb 后各调一次）。 */
+  phoneStatus: () => invoke<PhoneStatus>("phone_status"),
+  /** 下载并解压 platform-tools（约 8 MB）；完成后返回新的探测结果。 */
+  phoneInstallAdb: () => invoke<PhoneStatus>("phone_install_adb"),
+  /** 记住选中的设备（写 `phoneSerial`，下次打开手机页直接选中它）。 */
+  phoneSelectDevice: (serial: string) => invoke<void>("phone_select_device", { serial }),
+  /** 截一张 PNG：拿到的是原始字节（`ArrayBuffer`）。界面目前不调用，留给镜像预览恢复时用。 */
+  phoneScreencap: (serial: string) => invoke<ArrayBuffer>("phone_screencap", { serial }),
+  /** 设备坐标上点一下（界面目前不调用）。 */
+  phoneTap: (serial: string, x: number, y: number) =>
+    invoke<void>("phone_tap", { serial, x, y }),
+  /** 设备坐标上从 `(fromX, fromY)` 滑到 `(toX, toY)`（界面目前不调用）。 */
+  phoneSwipe: (
+    serial: string,
+    fromX: number,
+    fromY: number,
+    toX: number,
+    toY: number,
+    durationMs: number,
+  ) =>
+    invoke<void>("phone_swipe", {
+      serial,
+      fromX,
+      fromY,
+      toX,
+      toY,
+      durationMs,
+    }),
+  /** 发送白名单按键。 */
+  phoneKey: (serial: string, key: PhoneKey) => invoke<void>("phone_key", { serial, key }),
+  /** 在画面中央竖滑一次（老板挂件用；后端读 `wm size` 算坐标）。 */
+  phoneSwipeVertical: (serial: string, direction: SwipeDirection) =>
+    invoke<void>("phone_swipe_vertical", { serial, direction }),
+  /** 数位板手势：`dx` / `dy` 是归一化位移（拖动距离 ÷ 板面尺寸，−1…1）。 */
+  phonePadSwipe: (serial: string, dx: number, dy: number, durationMs: number) =>
+    invoke<void>("phone_pad_swipe", { serial, dx, dy, durationMs }),
+  /** 锁屏；返回可展示的结果说明（含「无法确认」的情况）。 */
+  phoneLock: (serial: string) => invoke<string>("phone_lock", { serial }),
+  /** 无线调试现状（只读，可轮询）。 */
+  phoneWirelessInfo: () => invoke<WirelessInfo>("phone_wireless_info"),
+  /** 一键切无线：adbd 切 TCP 5555 并立刻连上（需要 USB 那条还在）。 */
+  phoneWirelessEnable: () => invoke<WirelessInfo>("phone_wireless_enable"),
+  /** 自动发现并连上手机（记住的地址 → mDNS 广播 → 局域网邻居表）。 */
+  phoneWirelessDiscover: () => invoke<WirelessInfo>("phone_wireless_discover"),
+  /** 手动连接一个 `ip:端口`。 */
+  phoneWirelessConnect: (address: string) =>
+    invoke<WirelessInfo>("phone_wireless_connect", { address }),
+  /** 断开无线连接（USB 不受影响）。 */
+  phoneWirelessDisconnect: (address: string) =>
+    invoke<WirelessInfo>("phone_wireless_disconnect", { address }),
+  /** Android 11+ 的「无线调试」配对：地址 + 6 位配对码。 */
+  phoneWirelessPair: (address: string, code: string) =>
+    invoke<string>("phone_wireless_pair", { address, code }),
+  /** 老板模式悬浮窗是否已打开。 */
+  phoneBossState: () => invoke<boolean>("phone_boss_state"),
+  /** 打开老板模式悬浮窗（不存在则现场创建）。 */
+  openPhoneBoss: () => invoke<boolean>("open_phone_boss_window"),
+  /** 关闭（销毁）老板模式悬浮窗。 */
+  closePhoneBoss: () => invoke<boolean>("close_phone_boss_window"),
+  /** 展开 / 收起挂件上的数位板（窗口尺寸不变，只放开 / 剪回可点区域）。 */
+  phoneBossSetExpanded: (expanded: boolean) =>
+    invoke<void>("phone_boss_set_expanded", { expanded }),
 
   // ---- 自动更新 ----
   getUpdateState: () => invoke<UpdateState>("get_update_state"),

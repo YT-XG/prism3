@@ -2,7 +2,7 @@
 
 Windows 桌面应用：Rust 后端（Tauri v2）+ React / TypeScript / Tailwind CSS v4 / shadcn/ui 前端。
 
-只保留两个业务模块：**剪贴板历史**与**设备**（蓝牙耳机 / 鼠标 / 无线外设 / 蓝牙电量），外加设置、托盘、开机自启与自动更新。
+保留三个业务模块：**剪贴板历史**、**设备**（蓝牙耳机 / 鼠标 / 无线外设 / 蓝牙电量）、**手机**（adb 数位板 / 按键 / 无线调试，以及**老板模式**置顶悬浮窗），外加设置、托盘、开机自启与自动更新。
 
 ## 环境要求
 
@@ -57,6 +57,7 @@ cargo fmt / cargo clippy
 | 剪贴板图片 | `%APPDATA%\com.prism3.desktop\clipboard-images\` |
 | 日志文件 | `%LOCALAPPDATA%\com.prism3.desktop\logs\prism3.log` |
 | 更新暂存 | `%LOCALAPPDATA%\com.prism3.desktop\cache\update-staging\<version>\` |
+| 应用内下载的 adb | `%APPDATA%\com.prism3.desktop\platform-tools\adb.exe` |
 
 日志超过 5 MB 会轮转，历史文件带日期后缀保留（`RotationStrategy::KeepAll`）。
 默认级别在 [lib.rs](src-tauri/src/lib.rs) 的 `tauri_plugin_log::Builder` 里配置：全局 `Info`，本应用模块 `prism3_lib` 为 `Debug`。
@@ -69,12 +70,14 @@ src/                          React 前端
   components/shell/           top-bar（标题栏把手 + 导航 + 窗口三键）、top-nav、page-host
   components/clipboard/       剪贴板页与列表 / 缩略图 / 预览 / 编辑弹窗 / 状态行
   components/devices/         设备页（BLE 耳机二级设置、电量磁贴、已连接设备列表）
+  components/phone/           手机页（数位板 / 按键 / 无线调试）+ 老板模式挂件（phone-boss）
   components/ui/              shadcn/ui 组件（由 CLI 生成，可改）
-  hooks/                      use-config / use-update / use-clipboard-* / use-earbuds / 三个电量钩子
+  hooks/                      use-config / use-update / use-clipboard-* / use-earbuds / 三个电量钩子 / use-phone
   lib/ipc.ts                  Rust 命令的类型化封装（改命令时同步这里）
   lib/{apps,devices,ble-format,format}.ts
-  stores/app-store.ts         zustand 全局状态（配置 + 当前视图）
+  stores/app-store.ts         zustand 全局状态（配置 + 当前视图：clipboard / devices / phone / settings）
   components/theme-provider.tsx  主题三轴：模式 / 配色预设 / 强调色
+  boss.tsx + boss.css         老板模式悬浮窗独立入口（boss.html）
 src-tauri/src/                Rust 后端
   lib.rs                      Builder 组装：插件 / 托盘 / 状态 / 命令注册 / 关闭到托盘
   commands.rs                 暴露给前端的 #[tauri::command]
@@ -86,6 +89,7 @@ src-tauri/src/                Rust 后端
   wireless.rs                多品牌无线外设电量（Logitech HID++ / CompX / 标准 HID）
   bluetooth_battery.rs       Windows PnP 蓝牙通用电量
   updater.rs                 自动更新：清单 / 下载 / SHA-256 / NSIS 静默安装
+  phone.rs                   手机（adb）：设备探测、platform-tools 下载、数位板手势、锁屏、无线调试
   autostart.rs / tray.rs     开机自启 / 系统托盘
   error.rs                   统一错误类型 AppError
 ```

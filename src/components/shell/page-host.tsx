@@ -8,6 +8,9 @@ const ClipboardPanel = lazy(() =>
 const DevicesPanel = lazy(() =>
   import("@/components/devices/devices-panel").then((m) => ({ default: m.DevicesPanel })),
 );
+const PhonePanel = lazy(() =>
+  import("@/components/phone/phone-panel").then((m) => ({ default: m.PhonePanel })),
+);
 const SettingsPanel = lazy(() =>
   import("@/components/app/settings-panel").then((m) => ({ default: m.SettingsPanel })),
 );
@@ -53,6 +56,8 @@ export function PageHost() {
         <DevicesPanel />
       </ScrollBody>
     );
+  } else if (activeView === "phone") {
+    content = <PhonePanel />;
   } else if (activeView === "settings") {
     content = (
       <ScrollBody>

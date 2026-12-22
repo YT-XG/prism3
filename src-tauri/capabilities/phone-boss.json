@@ -1,0 +1,13 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "phone-boss",
+  "description": "Capability for the phone boss mode floating widget",
+  "windows": ["phone-boss"],
+  "permissions": [
+    "core:default",
+    "core:window:allow-show",
+    "core:window:allow-hide",
+    "core:window:allow-start-dragging",
+    "log:default"
+  ]
+}
