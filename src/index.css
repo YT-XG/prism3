@@ -207,21 +207,31 @@
     --sidebar-ring: var(--brand);
 }
 
-/* ---- 10 套配色：只改色相与饱和度（个别预设额外覆盖页面基底色），其余全部派生 ---- */
+/* ---- 10 套配色：只改色相与饱和度，其余全部派生 ---- */
 [data-preset="plain"] {
   --hue-a: 217;
   --hue-b: 205;
   --hue-c: 228;
   --tint-sat: 60%;
-  --base-a: #ffffff;
-  --base-b: #eef4fd;
-  --bg-page: #f4f8ff;
 }
 [data-preset="aurora"] {
   --hue-a: 245;
   --hue-b: 330;
   --hue-c: 217;
   --tint-sat: 82%;
+}
+/*
+ * 仅「亮色」允许预设覆盖页面基底色。
+ * 这里必须带 `:not(.dark)`：预设块排在 `.dark` 之后且优先级相同，
+ * 不加限定会把暗色模式的 --bg-page / --base-a / --base-b 顶回亮色底，
+ * 暗色下窗口四周（内容卡 8px 呼吸缝）就会露出一圈白边。
+ */
+:root:not(.dark)[data-preset="plain"] {
+  --base-a: #ffffff;
+  --base-b: #eef4fd;
+  --bg-page: #f4f8ff;
+}
+:root:not(.dark)[data-preset="aurora"] {
   --base-a: #eef1f8;
   --base-b: #f7f3ea;
 }
