@@ -708,12 +708,6 @@ const PHONE_BOSS_WIDTH: f64 = 232.0;
 /// 胶囊先往下掉、再被挪回来——用户看到的就是「展开时按钮闪一下」。现在一次建到最大，
 /// 长短短全交给前端 CSS 过渡，这一整类时序问题就没有了。
 const PHONE_BOSS_HEIGHT: f64 = 300.0;
-/// 收起态「可点」的那一条（从窗口底边往上量）：留白 16 + 胶囊 40 + 间距 6 + 箭头 16
-/// + 间距 6 + 留白 16 = 100。
-///
-/// 上面剩下的 200px 是给展开态预留的透明区，收起时用 `SetWindowRgn` 从窗口里剪掉：
-/// 不剪就是一块 232×200 的死区，压在桌面 / 别的窗口上、把鼠标点击全吃掉。
-const PHONE_BOSS_LIVE_HEIGHT: f64 = 100.0;
 /// 胶囊在窗口里的内缩（与 `phone-boss.tsx` 的居中布局一致）。
 const PHONE_BOSS_INSET: f64 = 16.0;
 /// 胶囊距屏幕右下角的目标留白：右边 28、下边 96（避开任务栏）。
@@ -749,36 +743,122 @@ fn phone_boss_position(app: &AppHandle) -> (f64, f64) {
     )
 }
 
-/// 把挂件的**可点区域**（窗口 region）对齐到当前状态：收起时只留底边那一条。
+/// 挂件里**真正看得见**的一块控件的圆角矩形（逻辑像素，窗口坐标，原点在左上角）。
+///
+/// 数值必须与 `phone-boss.tsx` 的布局逐项对齐：窗口 232×300，内容靠底居中，
+/// `p-4`（16）与 `gap-1.5`（6）：
+/// - 胶囊 124×40，底边留 16 → y = 244
+/// - 箭头条 64×16，在胶囊上方隔 6 → y = 222
+/// - 数位板 200×200，在箭头条上方隔 6、顶在 p-4 上 → y = 16（仅展开态可见）
+///
+/// 圆角按 `index.css` 的 `--radius`（0.75rem = 12px）折算：`rounded-full` 取高的一半 8、
+/// `rounded-lg` = `--radius` 12、`rounded-xl` = `--radius × 1.4` = 16.8。
+struct BossHitShape {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    radius: f64,
+}
+
+const PHONE_BOSS_ARROW_SHAPE: BossHitShape = BossHitShape {
+    x: 84.0,
+    y: 222.0,
+    w: 64.0,
+    h: 16.0,
+    radius: 8.0,
+};
+const PHONE_BOSS_CAPSULE_SHAPE: BossHitShape = BossHitShape {
+    x: 54.0,
+    y: 244.0,
+    w: 124.0,
+    h: 40.0,
+    radius: 12.0,
+};
+const PHONE_BOSS_PAD_SHAPE: BossHitShape = BossHitShape {
+    x: 16.0,
+    y: 16.0,
+    w: 200.0,
+    h: 200.0,
+    radius: 16.8,
+};
+
+/// 把挂件的**可点区域**（窗口 region）对齐到当前状态：永远只留可见控件本身——
+/// 箭头条与胶囊两枚圆角矩形，展开时再加上数位板；四周的透明留白、控件之间的缝、
+/// 圆角外侧的透明角都不在窗口里，鼠标点击直接穿透到下面的应用。
 ///
 /// 为什么是 `SetWindowRgn` 而不是 `ignore_cursor_events`：后者是整窗开关，一打开连
 /// 按钮都点不到；region 既剪渲染也剪命中测试，剪掉的那片透明区直接穿透到桌面。
+/// 早先只按"底边 100px 一条"剪，虽然剪掉了展开预留区，但这条带子里的透明部分
+/// （控件左右的留白、圆角外的角）仍然归窗口所有，压在别的应用上会把点击全吃掉。
 /// （顶层的 `WM_NCHITTEST` 返回 `HTTRANSPARENT` 那套在这里没用——窗口里铺着 WebView2
 /// 子窗口，命中测试先落在子窗口上，它一律回 `HTCLIENT`，父窗口根本没被问到。）
 #[cfg(windows)]
 fn apply_boss_hit_region(window: &tauri::WebviewWindow, expanded: bool) -> AppResult<()> {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CreateRectRgn, DeleteObject, SetWindowRgn};
-
-    let scale = window.scale_factor()?;
-    let width = (PHONE_BOSS_WIDTH * scale).round() as i32;
-    let height = (PHONE_BOSS_HEIGHT * scale).round() as i32;
-    let live = if expanded {
-        height
-    } else {
-        (PHONE_BOSS_LIVE_HEIGHT * scale).round() as i32
+    use windows::Win32::Graphics::Gdi::{
+        CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, SetWindowRgn, RGN_OR,
     };
 
-    // region 的坐标是窗口坐标（无边框窗口里与客户区一致），从底边往上量。
-    let region = unsafe { CreateRectRgn(0, height - live, width, height) };
-    if region.is_invalid() {
+    let scale = window.scale_factor()?;
+    let hwnd = HWND(window.hwnd()?.0);
+    // 每块往外放 1 个逻辑像素：圆角边是 CSS 抗锯齿画出来的，region 卡死在几何边缘
+    // 会把那半像素的过渡切掉、边角发毛；多出来这 1px 透明光环仍算可点区，代价可忽略。
+    const BLEED: f64 = 1.0;
+
+    // 空 region 当累加器，再把各块控件的圆角矩形逐个并进去
+    //（每次并到一块新的 region 再换手：dst 与两个 src 都不同，最稳妥）。
+    let mut accumulator = unsafe { CreateRectRgn(0, 0, 0, 0) };
+    if accumulator.is_invalid() {
         return Err(AppError::Other("创建挂件可点区域失败".into()));
     }
+
+    let mut shapes = vec![PHONE_BOSS_ARROW_SHAPE, PHONE_BOSS_CAPSULE_SHAPE];
+    if expanded {
+        shapes.push(PHONE_BOSS_PAD_SHAPE);
+    }
+
+    for shape in shapes {
+        let x1 = ((shape.x - BLEED) * scale).round() as i32;
+        let y1 = ((shape.y - BLEED) * scale).round() as i32;
+        let x2 = ((shape.x + shape.w + BLEED) * scale).round() as i32;
+        let y2 = ((shape.y + shape.h + BLEED) * scale).round() as i32;
+        // CreateRoundRectRgn 的 w / h 是圆角椭圆的**直径**，即 2 × 半径。
+        let corner = (((shape.radius + BLEED) * 2.0) * scale).round() as i32;
+        let piece = unsafe { CreateRoundRectRgn(x1, y1, x2, y2, corner, corner) };
+        if piece.is_invalid() {
+            unsafe {
+                let _ = DeleteObject(accumulator.into());
+            }
+            return Err(AppError::Other("创建挂件可点区域失败".into()));
+        }
+        let next = unsafe { CreateRectRgn(0, 0, 0, 0) };
+        if next.is_invalid() {
+            unsafe {
+                let _ = DeleteObject(piece.into());
+                let _ = DeleteObject(accumulator.into());
+            }
+            return Err(AppError::Other("创建挂件可点区域失败".into()));
+        }
+        let combined = unsafe { CombineRgn(Some(next), Some(accumulator), Some(piece), RGN_OR) };
+        unsafe {
+            let _ = DeleteObject(accumulator.into());
+            let _ = DeleteObject(piece.into());
+        }
+        if combined.0 == 0 {
+            unsafe {
+                let _ = DeleteObject(next.into());
+            }
+            return Err(AppError::Other("合并挂件可点区域失败".into()));
+        }
+        accumulator = next;
+    }
+
     // SAFETY: hwnd 属于本进程持有的窗口；SetWindowRgn 之后 region 归系统所有，不能再删。
-    let outcome = unsafe { SetWindowRgn(HWND(window.hwnd()?.0), Some(region), true) };
+    let outcome = unsafe { SetWindowRgn(hwnd, Some(accumulator), true) };
     if outcome == 0 {
         unsafe {
-            let _ = DeleteObject(region.into());
+            let _ = DeleteObject(accumulator.into());
         }
         return Err(AppError::Other("设置挂件可点区域失败".into()));
     }
@@ -790,8 +870,8 @@ fn apply_boss_hit_region(_window: &tauri::WebviewWindow, _expanded: bool) -> App
     Ok(())
 }
 
-/// 展开 / 收起数位板：**窗口尺寸不动**，只把可点区域从「底边一条」放开到整窗
-/// （或反过来剪回去）。真正的长短动效由前端 CSS 过渡负责。
+/// 展开 / 收起数位板：**窗口尺寸不动**，只把可点区域在「箭头 + 胶囊」与
+/// 「箭头 + 胶囊 + 数位板」之间切换。真正的长短动效由前端 CSS 过渡负责。
 fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
     let Some(window) = app.get_webview_window(PHONE_BOSS_LABEL) else {
         return Err(AppError::Other("老板模式悬浮窗不在，无法展开".into()));
@@ -799,7 +879,7 @@ fn set_phone_boss_expanded(app: &AppHandle, expanded: bool) -> AppResult<()> {
     apply_boss_hit_region(&window, expanded)?;
     log::debug!(
         "老板模式挂件可点区域：{}（整窗 {PHONE_BOSS_WIDTH}×{PHONE_BOSS_HEIGHT}）",
-        if expanded { "整窗" } else { "仅底边一条" }
+        if expanded { "箭头 + 胶囊 + 数位板" } else { "仅箭头 + 胶囊" }
     );
     Ok(())
 }
@@ -908,7 +988,7 @@ pub(crate) fn open_phone_boss_blocking(app: &AppHandle) -> AppResult<bool> {
     if let Err(err) = window.set_position(tauri::LogicalPosition::new(x, y)) {
         log::warn!("定位老板模式悬浮窗失败：{err}");
     }
-    // 每次打开都从收起态开始（region 对齐到底边一条）。
+    // 每次打开都从收起态开始（可点区域只留箭头 + 胶囊）。
     if let Err(cause) = apply_boss_hit_region(&window, false) {
         log::warn!("设置挂件可点区域失败（透明区会短暂吃掉点击）：{cause}");
     }

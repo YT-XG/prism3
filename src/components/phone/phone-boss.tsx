@@ -89,7 +89,8 @@ async function probeSerial(): Promise<string | null> {
  *    （笔记本触控板的手感），鼠标悬停时板面上有一个跟手的小圆点。
  *
  * 窗口**恒为 232×300、尺寸从不改**：收起只是把板面高度 CSS 归零，再用 `SetWindowRgn`
- * （Rust `apply_boss_hit_region`）把可点区剪到最下面 `PHONE_BOSS_LIVE_HEIGHT` 那一条。
+ * （Rust `apply_boss_hit_region`）把窗口可点区剪成「箭头条 + 胶囊」两块圆角矩形；
+ * 展开时再加上数位板。四周透明留白与控件间的缝都不在 region 里，鼠标点击直接穿透。
  *
  * 它的用途是「老板走过来」那一刻：镜像窗口可以最小化到托盘，这块挂件始终置顶
  * 浮在所有窗口上面。
@@ -343,8 +344,8 @@ export function PhoneBossPanel() {
   /**
    * 展开 / 收起数位板。
    *
-   * 窗口**尺寸自始至终不变**（一次建到展开态大小，收起时用窗口 region 把上面那块
-   * 透明区剪掉，鼠标从那片空白照常穿透到桌面）。所以这里只剩两件事要对齐：
+   * 窗口**尺寸自始至终不变**（一次建到展开态大小，可点区只覆盖可见控件本身，
+   * 四周的透明区不在窗口 region 里，鼠标从那片空白照常穿透到桌面）。所以这里只剩两件事要对齐：
    * **展开先放开可点区域、再让 CSS 把板子推出来**（反过来前几十毫秒的板子会被 region 剪掉）；
    * **收起先让 CSS 把板子抽掉、动画跑完再剪回 region**（反过来板子会当场被剪掉一截）。
    */
@@ -437,8 +438,9 @@ export function PhoneBossPanel() {
       }}
       // 窗口恒为 232×300（内容靠底对齐），**尺寸从不改**：
       //   展开态内容 = p-4(16×2) + 板面 200 + 6 + 箭头条 16 + 6 + 胶囊 40 = 300；
-      //   收起态板面高度归零，只剩 32 + 6 + 16 + 6 + 40 = 100（`PHONE_BOSS_LIVE_HEIGHT`）。
-      // **这几个数字必须与 `commands.rs` 的 PHONE_BOSS_HEIGHT / PHONE_BOSS_LIVE_HEIGHT 对齐。**
+      //   收起态板面高度归零，只剩 16 + 40 + 6 + 16 + 6 + 16 = 100。
+      // **这几个数字与各控件的圆角必须与 `commands.rs` 的 BossHitShape 常量对齐**，
+      // 否则窗口可点区会和画出来的控件错位（点按钮没反应 / 透明处挡住点击）。
       className="flex h-full w-full flex-col items-center justify-end gap-1.5 p-4 select-none"
     >
       {/* 数位板**常驻挂载**：收起时高度归零（被 overflow 剪掉，不卸载），
