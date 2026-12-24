@@ -64,6 +64,15 @@ const SERIAL_TTL_MS = 30_000;
  */
 const CONNECTION_POLL_MS = 1500;
 
+/**
+ * 离线时自动重新搜索无线设备的间隔（毫秒）。
+ *
+ * `wireless_discover` 会依次试记住的地址、mDNS 广播、局域网邻居表，全找不到时要跑
+ * 好几秒；所以只在「离线」时发起、同一时间最多一路（`discoverInFlightRef`），两次
+ * 之间至少隔这么久。手机重新连上电脑热点后，这个节奏能在几秒内把它接回来。
+ */
+const RECONNECT_INTERVAL_MS = 5000;
+
 /** 现探一次 adb，返回「已授权的那台」的序列号；探不到返回 null。 */
 async function probeSerial(): Promise<string | null> {
   try {
@@ -101,6 +110,9 @@ async function probeSerial(): Promise<string | null> {
  * 2. 设备序列号**按需现探**（锁屏每次都探；连续手势在 30 秒内复用上一次的结果）：
  *    挂件是常驻的，中途拔插数据线、换手机都不该让它变成一个点不动的按钮。
  * 3. 退出老板模式不占一个按钮：**右键挂件**（或回手机页再点一次「老板模式」）。
+ * 4. 离线自愈：挂件显示期间一旦探不到已授权设备，就按 `RECONNECT_INTERVAL_MS` 节流
+ *    自动走一遍无线发现（记住的地址 → mDNS → 邻居表），手机重新连上电脑热点后
+ *    几秒内自己接回来；点「未连接」也会立刻搜一轮，接上后停在「同步」不替人锁屏。
  */
 export function PhoneBossPanel() {
   const [phase, setPhase] = useState<Phase>("idle");
@@ -117,6 +129,10 @@ export function PhoneBossPanel() {
   const lastWheelAtRef = useRef(0);
   /** 最近一次现探到的序列号（`SERIAL_TTL_MS` 内复用）。 */
   const serialRef = useRef<{ serial: string; at: number } | null>(null);
+  /** 正在跑的无线自动发现：轮询与点击「未连接」共用，避免两路 `adb connect` 互相打断。 */
+  const discoverInFlightRef = useRef<Promise<boolean> | null>(null);
+  /** 上次发起自动发现的时刻（`performance.now()`），用于节流。 */
+  const lastDiscoverAtRef = useRef(0);
   /** 收起后延迟剪回窗口可点区域的那个定时器。 */
   const collapseTimerRef = useRef<number | undefined>(undefined);
   /** 箭头条按下时的起点：动了才算拖动、没动就是点击（见 `DRAG_THRESHOLD_PX`）。 */
@@ -185,14 +201,42 @@ export function PhoneBossPanel() {
     };
   }, []);
 
+  /**
+   * 触发一次无线自动发现并连接（记住的地址 → mDNS → 局域网邻居表）。
+   *
+   * 已在跑就直接复用同一个 Promise，永不 reject（失败只返回 false），调用方不必套
+   * try/catch。这是「手机重新连上热点后自动接回来」和「点一下未连接重新搜索」共用的入口。
+   */
+  const discoverWireless = useCallback((): Promise<boolean> => {
+    const running = discoverInFlightRef.current;
+    if (running) return running;
+    const task = ipc
+      .phoneWirelessDiscover()
+      .then((info) => {
+        if (info.connected) {
+          void logDebug(`无线自动重连成功：${info.address ?? info.ip ?? "未知地址"}`);
+        }
+        return info.connected;
+      })
+      .catch(() => false)
+      .finally(() => {
+        discoverInFlightRef.current = null;
+      });
+    discoverInFlightRef.current = task;
+    return task;
+  }, []);
+
   // 持续盯住连接状态：显示期间立即探一次，之后每 CONNECTION_POLL_MS 再探。
   // - 在线：重新填满序列号缓存；离线 / 出错态自动恢复成可点的「同步」；
-  // - 离线：清掉缓存；除「正在同步」外一律切到「未连接」，断开后不用点一下才变灰。
+  // - 离线：清掉缓存；除「正在同步」外一律切到「未连接」，断开后不用点一下才变灰；
+  //   同时按 RECONNECT_INTERVAL_MS 节流发起无线自动发现——手机重连热点 / 换了 IP
+  //   之后 `adb devices` 自己不会重连，只有 `adb connect` 能接回来。
   // 「正在同步」那一刻不抢状态：由 lock() 自己探测并给出结论（成功 / 未连接 / 重试）。
   useEffect(() => {
     if (!active) return;
     let cancelled = false;
     let inFlight = false;
+    lastDiscoverAtRef.current = 0;
 
     const tick = async () => {
       if (inFlight) return;
@@ -202,12 +246,21 @@ export function PhoneBossPanel() {
         if (cancelled) return;
         if (serial) {
           serialRef.current = { serial, at: performance.now() };
+          lastDiscoverAtRef.current = 0;
           setPhase((current) =>
             current === "offline" || current === "error" ? "idle" : current,
           );
         } else {
           serialRef.current = null;
           setPhase((current) => (current === "busy" ? current : "offline"));
+          const now = performance.now();
+          if (
+            !discoverInFlightRef.current &&
+            now - lastDiscoverAtRef.current >= RECONNECT_INTERVAL_MS
+          ) {
+            lastDiscoverAtRef.current = now;
+            void discoverWireless();
+          }
         }
       } finally {
         inFlight = false;
@@ -220,7 +273,7 @@ export function PhoneBossPanel() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [active]);
+  }, [active, discoverWireless]);
 
   const schedule = (next: Phase) => {
     if (timerRef.current !== undefined) window.clearTimeout(timerRef.current);
@@ -243,8 +296,18 @@ export function PhoneBossPanel() {
     if (phase === "busy") return;
     setPhase("busy");
     // 锁屏是「按一下」的动作，每次都现探，保证拔插线之后仍然按得动。
-    const serial = await probeSerial();
+    let serial = await probeSerial();
     if (!serial) {
+      // 现探不到 ≠ 放弃：点「未连接」/ 断线后点「同步」都顺手走一遍无线自动发现
+      // （记住的地址 → mDNS → 邻居表）。接回来就停在「同步」等人再按一次，不替人锁屏。
+      await discoverWireless();
+      serial = await probeSerial();
+      if (serial) {
+        serialRef.current = { serial, at: performance.now() };
+        lastDiscoverAtRef.current = 0;
+        setPhase("idle");
+        return;
+      }
       serialRef.current = null;
       setPhase("offline");
       return;
