@@ -291,6 +291,11 @@
   .mock-in {
     animation: mock-in 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
     }
+
+  /* 设置页切换分区时内容轻微淡入上浮（只动一次，不拖慢操作）。 */
+  .settings-section {
+    animation: settings-section-in var(--dur-4) var(--ease-enter) both;
+    }
 }
 
 @keyframes tile-in {
@@ -327,10 +332,22 @@
   }
 }
 
+@keyframes settings-section-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tile-in,
   .status-breathe,
-  .mock-in {
+  .mock-in,
+  .settings-section {
     animation: none;
   }
   .gauge-arc {

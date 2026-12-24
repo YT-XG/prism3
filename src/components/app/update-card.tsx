@@ -15,9 +15,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { SettingsCard } from "@/components/app/settings-ui";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
-import { CardTitleWithHint } from "@/components/ui/card-info";
 import {
   Dialog,
   DialogContent,
@@ -49,11 +48,11 @@ export function UpdateCard() {
 
   if (!state) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitleWithHint title="软件更新" hint="正在读取更新状态…" />
-        </CardHeader>
-      </Card>
+      <SettingsCard icon={RefreshCw} title="软件更新" hint="正在读取更新状态…">
+        <div className="border-t border-border/50 px-4 py-4 text-xs text-muted-foreground">
+          正在读取更新状态…
+        </div>
+      </SettingsCard>
     );
   }
 
@@ -73,38 +72,44 @@ export function UpdateCard() {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitleWithHint
-            title="软件更新"
-            hint="启动 3 秒后静默检查并自动下载新版本，通过 SHA-256 校验后写入待安装记录，下次启动时自动静默覆盖安装（也可以在下面「立即重启并安装」）。安装包由第三方服务器提供、GitHub 作兜底，Gitee 只做跳板。开发模式不检查也不安装，联调时把 PRISM3_UPDATE_ANCHOR 指向本地 latest.json 即可。"
-          />
-        </CardHeader>
-
-        <CardContent className="flex flex-col gap-3">
+      <SettingsCard
+        icon={RefreshCw}
+        title="软件更新"
+        hint="启动 3 秒后静默检查并自动下载新版本，通过 SHA-256 校验后写入待安装记录，下次启动时自动静默覆盖安装（也可以在下面「立即重启并安装」）。安装包由第三方服务器提供、GitHub 作兜底，Gitee 只做跳板。开发模式不检查也不安装，联调时把 PRISM3_UPDATE_ANCHOR 指向本地 latest.json 即可。"
+        action={
+          <span className="rounded-full border border-border/60 bg-background/70 px-2 py-1 font-mono text-[10.5px] text-muted-foreground">
+            v{state.currentVersion}
+          </span>
+        }
+      >
+        <div className="flex flex-col gap-3 border-t border-border/50 px-4 py-3.5">
           <div className="flex items-center gap-3">
             <StatusGlyph status={state.status} />
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <span className="text-sm font-medium">{statusText(state)}</span>
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-[13.5px] leading-snug font-medium text-foreground">
+                {statusText(state)}
+              </span>
               <span className="text-xs text-muted-foreground">当前版本 v{state.currentVersion}</span>
             </div>
           </div>
 
           {state.status === "downloaded" && (
-            <div className="flex items-center gap-1.5 rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="flex items-center gap-1.5 rounded-lg border border-emerald-500/20 bg-emerald-500/[0.07] px-2.5 py-1.5 text-xs text-emerald-600 dark:text-emerald-400">
               <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
               已校验，下次启动自动安装
             </div>
           )}
 
           {state.notes && (
-            <p className="whitespace-pre-wrap text-xs text-muted-foreground">{state.notes}</p>
+            <p className="rounded-lg bg-muted/30 px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
+              {state.notes}
+            </p>
           )}
 
           {showProgress && (
             <div className="flex flex-col gap-1.5">
               <div
-                className="h-2 w-full overflow-hidden rounded-full bg-muted"
+                className="h-1.5 w-full overflow-hidden rounded-full bg-muted"
                 role="progressbar"
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -112,14 +117,14 @@ export function UpdateCard() {
                 aria-label="更新下载进度"
               >
                 <div
-                  className="h-full rounded-full bg-primary transition-[width] duration-150"
+                  className="h-full rounded-full bg-gradient-to-r from-brand to-brand/70 transition-[width] duration-150"
                   style={{ width: `${percent ?? 0}%` }}
                 />
               </div>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>{percent == null ? "总大小未知" : `${percent}%`}</span>
                 {showSizes && (
-                  <span>
+                  <span className="tabular-nums">
                     {formatBytes(state.downloadedBytes)} / {formatBytes(state.totalBytes ?? 0)}
                   </span>
                 )}
@@ -128,14 +133,8 @@ export function UpdateCard() {
           )}
 
           {state.status === "error" && state.error && (
-            <p className="rounded-md bg-destructive/10 px-3 py-2 text-xs break-all text-destructive">
+            <p className="rounded-lg border border-destructive/20 bg-destructive/10 px-3 py-2 text-xs break-all text-destructive">
               {state.error}
-            </p>
-          )}
-
-          {isDev && (
-            <p className="text-xs text-muted-foreground">
-              DEV：不检查也不安装（可用 PRISM3_UPDATE_ANCHOR 指向本地清单联调）
             </p>
           )}
 
@@ -197,10 +196,15 @@ export function UpdateCard() {
               </Button>
             )}
           </div>
-        </CardContent>
+        </div>
 
-        {!isDev && (
-          <CardFooter className="justify-end">
+        <div className="flex flex-wrap items-center gap-2 border-t border-border/50 bg-muted/20 px-4 py-2.5">
+          <span className="min-w-0 flex-1 text-[11px] leading-relaxed text-muted-foreground">
+            {isDev
+              ? "DEV：不检查也不安装（可用 PRISM3_UPDATE_ANCHOR 指向本地清单联调）"
+              : "发现新版后在后台自动下载；校验通过后下次启动自动安装。"}
+          </span>
+          {!isDev && (
             <Button
               variant="ghost"
               size="sm"
@@ -211,9 +215,9 @@ export function UpdateCard() {
               <RotateCcw data-icon="inline-start" />
               重新安装
             </Button>
-          </CardFooter>
-        )}
-      </Card>
+          )}
+        </div>
+      </SettingsCard>
 
       <Dialog open={installOpen} onOpenChange={setInstallOpen}>
         <DialogContent>

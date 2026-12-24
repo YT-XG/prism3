@@ -59,11 +59,8 @@ export function PageHost() {
   } else if (activeView === "phone") {
     content = <PhonePanel />;
   } else if (activeView === "settings") {
-    content = (
-      <ScrollBody>
-        <SettingsPanel />
-      </ScrollBody>
-    );
+    // 设置页自己管理「左侧分区导航 + 右侧独立滚动」，不套外层 ScrollBody。
+    content = <SettingsPanel />;
   } else {
     content = (
       <div className="flex h-full items-center justify-center text-[13px] text-muted-foreground">
