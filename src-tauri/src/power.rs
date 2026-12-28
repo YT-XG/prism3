@@ -6,10 +6,12 @@
 //! 真实关机。**默认是演练模式（`powerDryRun = true`）**：到点只记录并广播提示，不
 //! 调用系统命令；用户必须在设置页确认后才会切到真实执行。
 //!
-//! 错过处理：休眠 / 退出期间错过的计划如果超过 [`MISSED_GRACE_SECS`] 秒才被看到，
-//! **不补执行**——一次性计划标记过期并停用，重复计划顺延到下一次。避免电脑一启动
-//! 就突然关机。
+//! 错过处理：休眠 / 退出 / 应用未运行期间错过的计划不补执行——一次性计划标记过期并
+//! 停用，重复计划顺延到下一次。两条口径取更严格者：比计划时间晚超过
+//! [`MISSED_GRACE_SECS`] 秒才被看到，或者计划时间早于**本次进程启动时刻**
+//! （`started_at`）。后者保证开机自启晚了几十秒登录时，不会一登录就补一次真实关机。
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -196,13 +198,26 @@ pub trait PowerExecutor: Send + Sync {
 /// 生产执行器：调用 Windows 自带的 `shutdown.exe`（不弹控制台窗口）。
 pub struct SystemPowerExecutor;
 
+/// 系统自带 `shutdown.exe` 的绝对路径。
+///
+/// 不写裸名 `shutdown.exe`：Windows 建进程时会先搜应用目录与当前工作目录，那里
+/// 若有同名文件会优先执行。优先取 `%SystemRoot%\System32`，环境变量异常时回落默认盘符。
+fn shutdown_exe() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+        .join("System32")
+        .join("shutdown.exe")
+}
+
 impl PowerExecutor for SystemPowerExecutor {
     fn execute(&self, action: PowerAction) -> Result<(), String> {
         let flag = match action {
             PowerAction::Shutdown => "/s",
             PowerAction::Restart => "/r",
         };
-        let mut command = std::process::Command::new("shutdown.exe");
+        let mut command = std::process::Command::new(shutdown_exe());
         command.args([flag, "/t", "0"]);
         #[cfg(windows)]
         {
@@ -472,6 +487,8 @@ pub fn set_enabled(plan: &mut PowerPlan, enabled: bool, now: i64) -> Result<bool
     }
     if !enabled {
         plan.enabled = false;
+        // 停用即清掉旧的触发时间：快照里不再挂着「已停用但仍有下次触发时间」的陈旧状态。
+        plan.next_run_at = None;
         return Ok(true);
     }
 
@@ -498,6 +515,17 @@ pub fn remove_plan(plans: &mut Vec<PowerPlan>, id: &str) -> Result<bool, String>
     };
     plans.remove(index);
     Ok(true)
+}
+
+/// `set_config` 收到**整份**配置时，把 `powerPlans` / `powerDryRun` 换回内存里的权威值。
+///
+/// 与 `ble::preserve_config_keys` 同一个坑：主窗口 / 弹窗各持一份启动时读到的配置
+/// 副本，设置页任何开关都会整份回写（`app-store.ts::saveConfig`）；若整份回写能改这
+/// 两个键，「切一下主题」就会用过期副本把刚建的关机计划清空、把真实执行悄悄改回演练。
+/// 计划只由本文件的五个专用命令写，整份回写不得覆盖。
+pub fn preserve_config_keys(incoming: &mut AppConfig, authoritative: &AppConfig) {
+    incoming.power_plans = authoritative.power_plans.clone();
+    incoming.power_dry_run = authoritative.power_dry_run;
 }
 
 // ------------------------------ 调度核心（可单测） ------------------------------
@@ -531,12 +559,33 @@ fn make_event(
 /// 所有计划调度的纯逻辑入口：检查到期、执行（或演练）、推进下次时间。
 ///
 /// 不读写配置、不碰 Tauri，只修改传入的计划切片并调用注入的执行器，方便单测。
+/// 等价于 `tick_plans_since(..., started_at = i64::MIN)`：不按进程启动时刻做额外过滤。
+/// 生产调度走 [`tick_plans_since`]（会带上本次进程启动时刻），这里只给单测用。
+#[cfg(test)]
 pub fn tick_plans(
     plans: &mut [PowerPlan],
     now: i64,
     dry_run: bool,
     executor: &dyn PowerExecutor,
 ) -> TickOutcome {
+    tick_plans_since(plans, now, dry_run, executor, i64::MIN)
+}
+
+/// 带「进程启动时刻」的调度：`started_at` 之前就到点的计划一律按错过处理。
+///
+/// 后台线程传 `started_at = 本次进程启动时刻`：免得开机自启晚了几十秒登录时，把上个
+/// 会话错过的计划在 60 秒宽限期内补执行成一次真实关机。传 `i64::MIN` 时与旧口径完全
+/// 一致（只有比计划时间晚超过 [`MISSED_GRACE_SECS`] 才算错过）。
+pub fn tick_plans_since(
+    plans: &mut [PowerPlan],
+    now: i64,
+    dry_run: bool,
+    executor: &dyn PowerExecutor,
+    started_at: i64,
+) -> TickOutcome {
+    // 错过判定：`due_at < max(now - 宽限, 进程启动时刻)` 即算错过。两个条件取并集，
+    // 边界口径与原先的 `now - due_at > MISSED_GRACE_SECS` 完全一致。
+    let cutoff = (now - MISSED_GRACE_SECS).max(started_at);
     let mut changed = false;
     let mut events = Vec::new();
 
@@ -618,8 +667,8 @@ pub fn tick_plans(
             continue;
         }
 
-        // 错过太久（休眠 / 退出期间到点）：不补执行，防止一开机就关机。
-        if now - due_at > MISSED_GRACE_SECS {
+        // 错过太久（休眠 / 退出期间到点 / 早于本次进程启动）：不补执行，防止一开机就关机。
+        if due_at < cutoff {
             if matches!(schedule, PowerSchedule::Once { .. }) {
                 plan.enabled = false;
                 plan.next_run_at = None;
@@ -705,34 +754,81 @@ pub fn snapshot(app: &AppHandle, config: &AppConfig) -> PowerSnapshot {
     }
 }
 
-/// 后台线程每秒调用：检查到期计划、落盘、广播事件。
-fn tick_and_apply(app: &AppHandle) {
+/// 快路径：当前有没有启用的计划可能已经到点（或缺少 `nextRunAt` 需要补齐）。
+///
+/// 平时绝大多数轮询都不需要抢配置写锁（原先每秒都取写锁，会和设置保存 / 命令互抢）。
+fn needs_tick(plans: &[PowerPlan], now: i64) -> bool {
+    plans.iter().any(|plan| {
+        plan.enabled
+            && match plan.next_run_at {
+                Some(due_at) => due_at <= now,
+                None => true,
+            }
+    })
+}
+
+/// 把调度改动合并回权威配置：只覆盖快照之后没被其它命令动过的计划。
+///
+/// 调度在锁外跑（可能正在等 `shutdown.exe`），期间用户可能新增 / 删除 / 停用计划：
+/// 删掉或改过的计划以用户命令为准，新加的计划原样保留，避免用旧快照盖掉用户改动。
+fn merge_tick(plans: &mut [PowerPlan], snapshot: &[PowerPlan], updated: &[PowerPlan]) {
+    for next in updated {
+        let Some(before) = snapshot.iter().find(|plan| plan.id == next.id) else {
+            continue;
+        };
+        if before == next {
+            continue;
+        }
+        if let Some(current) = plans.iter_mut().find(|plan| plan.id == next.id) {
+            if current == before {
+                *current = next.clone();
+            }
+        }
+    }
+}
+
+/// 后台线程每秒调用：检查到期计划、执行、落盘、广播事件。
+///
+/// 锁的分工：先只读快照做快路径判断，没到点直接返回；到点了则调度（含真实
+/// `shutdown.exe`）在锁外跑，最后再拿写锁合并回没被命令改过的计划并在锁内落盘
+/// （`config::save` 自带写盘串行锁）。这样既不拿着写锁等系统命令，也不会用旧快照
+/// 盖掉调度期间用户刚做的改动。
+fn tick_and_apply(app: &AppHandle, started_at: i64) {
     let now = now_secs();
-    let (changed_config, events) = {
-        let state = app.state::<AppState>();
+    let state = app.state::<AppState>();
+
+    let (snapshot, dry_run) = {
+        let guard = state
+            .config
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !needs_tick(&guard.power_plans, now) {
+            return;
+        }
+        (guard.power_plans.clone(), guard.power_dry_run)
+    };
+
+    let mut updated = snapshot.clone();
+    let outcome = tick_plans_since(&mut updated, now, dry_run, &SystemPowerExecutor, started_at);
+
+    if outcome.changed {
         let mut guard = state
             .config
             .write()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let dry_run = guard.power_dry_run;
-        let outcome = tick_plans(&mut guard.power_plans, now, dry_run, &SystemPowerExecutor);
-        let config = outcome.changed.then(|| guard.clone());
-        (config, outcome.events)
-    };
-
-    if let Some(config) = changed_config {
-        if let Err(err) = crate::config::save(app, &config) {
+        merge_tick(&mut guard.power_plans, &snapshot, &updated);
+        if let Err(err) = crate::config::save(app, &guard) {
             log::error!("保存电源计划状态失败：{err}");
         }
     }
 
-    if events.is_empty() {
+    if outcome.events.is_empty() {
         return;
     }
-    if let Some(last) = events.last().cloned() {
+    if let Some(last) = outcome.events.last().cloned() {
         app.state::<PowerState>().set_last_event(last);
     }
-    for event in &events {
+    for event in &outcome.events {
         log::info!("电源计划事件：{}", event.message);
         if let Err(err) = app.emit(POWER_EVENT, event) {
             log::warn!("广播电源计划事件失败：{err}");
@@ -740,16 +836,25 @@ fn tick_and_apply(app: &AppHandle) {
     }
 }
 
-/// 启动调度线程（延迟 1 秒轮询；进程退出时由系统回收）。
+/// 首次检查前的延迟：让主窗口（若本次会创建）先把 `power:event` 监听挂上，
+/// 避免启动阶段的错过 / 过期事件广播时还没有任何监听者。
+const INITIAL_TICK_DELAY: Duration = Duration::from_secs(2);
+
+/// 启动调度线程（首次检查延迟 [`INITIAL_TICK_DELAY`]，之后每 1s 一次；进程退出时由系统回收）。
+///
+/// 不在 `setup` 里同步跑首跳：那是主线程，且发生在主窗口创建之前。首跳放到线程里
+/// 延迟执行，同时带上本次进程启动时刻（早于它就到点的计划一律按错过处理）。
 pub fn init(app: &AppHandle) {
-    // 先跑一次：补齐旧配置缺少的 nextRunAt，或把退出期间错过的一次性计划标记过期。
-    tick_and_apply(app);
+    let started_at = now_secs();
     let handle = app.clone();
     let spawn = std::thread::Builder::new()
         .name("power-scheduler".to_string())
-        .spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(1));
-            tick_and_apply(&handle);
+        .spawn(move || {
+            std::thread::sleep(INITIAL_TICK_DELAY);
+            loop {
+                tick_and_apply(&handle, started_at);
+                std::thread::sleep(Duration::from_secs(1));
+            }
         });
     match spawn {
         Ok(_) => log::info!("电源计划调度线程已启动（每秒检查一次）"),
@@ -1208,8 +1313,9 @@ mod tests {
     fn disabled_plan_never_fires() {
         let now = local_ts(2026, 6, 15, 10, 0, 0);
         let mut plan = once_plan("2026-06-15T10:30", now);
-        assert!(set_enabled(&mut plan, false, now).unwrap());
         let due = plan.next_run_at.unwrap();
+        assert!(set_enabled(&mut plan, false, now).unwrap());
+        assert_eq!(plan.next_run_at, None, "停用后不再挂下次触发时间");
         let fake = FakeExecutor::default();
         let mut plans = vec![plan];
         let outcome = tick_plans(&mut plans, due, false, &fake);
@@ -1217,6 +1323,130 @@ mod tests {
         assert!(outcome.events.is_empty());
         assert!(fake.calls().is_empty());
         assert!(!plans[0].enabled);
+    }
+
+    #[test]
+    fn set_config_payload_cannot_clear_power_plans_or_dry_run() {
+        // 反向守卫：`set_config` 整份回写（切主题 / 剪贴板开关等）必须保留电源键，
+        // 否则旧配置副本会把刚建的关机计划清空、把真实执行改回演练；其它字段照 payload 生效。
+        let now = local_ts(2026, 6, 15, 10, 0, 0);
+        let plan = once_plan("2026-06-15T10:30", now);
+        let authoritative = AppConfig {
+            power_plans: vec![plan.clone()],
+            power_dry_run: false,
+            ..AppConfig::default()
+        };
+        // 主窗口 store 里的旧副本：计划为空、演练模式还是默认的 true。
+        let mut incoming = AppConfig {
+            theme: crate::config::Theme::Dark,
+            clipboard_retention_days: 7,
+            ..AppConfig::default()
+        };
+
+        preserve_config_keys(&mut incoming, &authoritative);
+
+        assert_eq!(incoming.power_plans, vec![plan]);
+        assert!(!incoming.power_dry_run, "真实执行不能被旧副本悄悄改回演练");
+        assert_eq!(incoming.theme, crate::config::Theme::Dark);
+        assert_eq!(incoming.clipboard_retention_days, 7);
+    }
+
+    #[test]
+    fn plans_due_before_process_start_are_missed_not_executed() {
+        // 进程启动前就到点的计划，哪怕还在 60 秒宽限期内，也不能补执行。
+        let now = local_ts(2026, 6, 15, 10, 0, 0);
+        let fake = FakeExecutor::default();
+        let once = once_plan("2026-06-15T10:30", now);
+        let due = once.next_run_at.unwrap();
+        let started_at = due + 30; // 登录比计划时间晚了 30 秒（< 60 秒宽限）
+        let mut plans = vec![once];
+
+        let outcome = tick_plans_since(&mut plans, started_at, false, &fake, started_at);
+
+        assert!(fake.calls().is_empty(), "启动前到点的计划不能一登录就关机");
+        assert!(!plans[0].enabled);
+        assert_eq!(outcome.events[0].kind, PowerEventKind::Expired);
+
+        // 进程启动之后才到点的计划照常触发。
+        let daily = create_plan(
+            input(
+                PowerAction::Shutdown,
+                PowerSchedule::Daily {
+                    time: "11:00".into(),
+                },
+            ),
+            &[],
+            now,
+        )
+        .unwrap();
+        let due = daily.next_run_at.unwrap();
+        let mut plans = vec![daily];
+        let outcome = tick_plans_since(&mut plans, due, true, &fake, now);
+        assert_eq!(outcome.events[0].kind, PowerEventKind::Triggered);
+    }
+
+    #[test]
+    fn needs_tick_only_when_an_enabled_plan_is_due_or_missing_next_run() {
+        let now = local_ts(2026, 6, 15, 10, 0, 0);
+        assert!(!needs_tick(&[], now));
+
+        let future = once_plan("2026-06-15T10:30", now);
+        assert!(!needs_tick(std::slice::from_ref(&future), now));
+
+        let mut disabled_due = future.clone();
+        disabled_due.enabled = false;
+        disabled_due.next_run_at = Some(now - 10);
+        assert!(!needs_tick(&[disabled_due], now));
+
+        let due = once_plan("2026-06-15T10:30", now);
+        assert!(needs_tick(&[due], local_ts(2026, 6, 15, 10, 30, 0)));
+
+        let mut missing = future.clone();
+        missing.next_run_at = None;
+        assert!(needs_tick(&[missing], now));
+    }
+
+    #[test]
+    fn merge_tick_keeps_user_changes_made_while_scheduler_ran() {
+        let now = local_ts(2026, 6, 15, 10, 0, 0);
+        let a = once_plan("2026-06-15T10:30", now);
+        let b = once_plan("2026-06-15T10:31", now);
+        let snapshot = vec![a.clone(), b.clone()];
+
+        // 模拟调度：a 到点执行后被停用。
+        let mut updated = snapshot.clone();
+        updated[0].enabled = false;
+
+        // 调度期间：用户删掉了 b，又新加了一条 c。
+        let c = create_plan(
+            input(
+                PowerAction::Restart,
+                PowerSchedule::Daily {
+                    time: "22:00".into(),
+                },
+            ),
+            &[],
+            now,
+        )
+        .unwrap();
+        let mut live = vec![a.clone(), c.clone()];
+        merge_tick(&mut live, &snapshot, &updated);
+
+        assert!(!live[0].enabled, "没被用户改过的计划要接受调度结果");
+        assert_eq!(live.len(), 2, "用户删掉的计划不能复活");
+        assert_eq!(live[1].id, c.id, "用户新加的计划原样保留");
+
+        // 调度期间用户自己改了 a（比如手动停用）：以用户命令为准，不合并调度结果。
+        let updated = vec![PowerPlan {
+            next_run_at: None,
+            ..snapshot[0].clone()
+        }];
+        let mut user_changed = snapshot[0].clone();
+        user_changed.enabled = false;
+        user_changed.next_run_at = None;
+        let mut live = vec![user_changed.clone()];
+        merge_tick(&mut live, &snapshot, &updated);
+        assert_eq!(live[0], user_changed, "调度不能覆盖调度期间用户的改动");
     }
 
     #[test]

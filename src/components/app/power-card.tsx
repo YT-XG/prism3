@@ -127,7 +127,6 @@ function scheduleSummary(schedule: PowerSchedule): string {
  */
 export function PowerCard() {
   const { state, addPlan, setEnabled, removePlan, setDryRun } = usePower();
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [action, setAction] = useState<PowerAction>("shutdown");
   const [kind, setKind] = useState<ScheduleKind>("once");
   const [onceAt, setOnceAt] = useState(() =>
@@ -141,11 +140,6 @@ export function PowerCard() {
   const [submitting, setSubmitting] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [liveConfirmOpen, setLiveConfirmOpen] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   if (!state) {
     return (
@@ -161,8 +155,8 @@ export function PowerCard() {
     );
   }
 
-  const nowSec = Math.floor(nowMs / 1000);
-  const minDateTime = toLocalInputValue(new Date(nowMs + 60 * 1000));
+  // 每秒倒计时只在计划行内部刷新（见 `useNowSeconds`），这里不需要整卡定时重渲染。
+  const minDateTime = toLocalInputValue(new Date(Date.now() + 60 * 1000));
   const enabledCount = state.plans.filter((plan) => plan.enabled).length;
 
   const toggleWeekday = (day: number) => {
@@ -200,9 +194,17 @@ export function PowerCard() {
       }
       schedule = { kind: "weekly", time, weekdays };
     } else {
-      const every = Number.parseInt(intervalEvery, 10);
-      if (!Number.isFinite(every) || every < 1) {
+      const raw = intervalEvery.trim();
+      const every = Number(raw);
+      const max = intervalUnit === "hours" ? 720 : 43200;
+      if (!/^\d+$/.test(raw) || !Number.isSafeInteger(every) || every < 1) {
         setFormError("间隔必须是大于 0 的整数");
+        return;
+      }
+      if (every > max) {
+        setFormError(
+          `间隔最多 30 天（${max} ${intervalUnit === "hours" ? "小时" : "分钟"}）`,
+        );
         return;
       }
       schedule = { kind: "interval", every, unit: intervalUnit };
@@ -578,7 +580,6 @@ export function PowerCard() {
               <PowerPlanRow
                 key={plan.id}
                 plan={plan}
-                nowSec={nowSec}
                 dryRun={state.dryRun}
                 busy={busyId === plan.id}
                 onToggle={(enabled) => void handleToggle(plan, enabled)}
@@ -642,21 +643,33 @@ function LastEvent({ event }: { event: PowerEvent }) {
   );
 }
 
+/** 每秒刷新的本地时间戳：只在计划行启用了倒计时时才走定时器，避免整张卡重渲染。 */
+function useNowSeconds(active: boolean): number {
+  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    if (!active) return;
+    setNowSec(Math.floor(Date.now() / 1000));
+    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+  return nowSec;
+}
+
 function PowerPlanRow({
   plan,
-  nowSec,
   dryRun,
   busy,
   onToggle,
   onRemove,
 }: {
   plan: PowerPlan;
-  nowSec: number;
   dryRun: boolean;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
   onRemove: () => void;
 }) {
+  const remainingActive = plan.enabled && plan.nextRunAt != null;
+  const nowSec = useNowSeconds(remainingActive);
   const ActionIcon = plan.action === "restart" ? RefreshCw : Power;
   const status = planStatus(plan);
   const next = plan.nextRunAt;

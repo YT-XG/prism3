@@ -33,6 +33,8 @@ interface AppState {
   activeView: AppView;
   setActiveView: (view: AppView) => void;
   loadConfig: () => Promise<void>;
+  /** 只刷新 store 里的配置副本（不动 loading）：后端专用命令改了配置之后用来对账。 */
+  syncConfig: () => Promise<void>;
   saveConfig: (patch: Partial<AppConfig>) => Promise<void>;
   resetConfig: () => Promise<void>;
 }
@@ -55,6 +57,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     } finally {
       set({ loading: false });
     }
+  },
+
+  syncConfig: async () => {
+    set({ config: await ipc.getConfig() });
   },
 
   saveConfig: async (patch) => {

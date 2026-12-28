@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::sync::RwLock;
+use std::sync::{Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
@@ -130,8 +130,16 @@ pub fn load(app: &AppHandle) -> AppConfig {
     serde_json::from_str(&content).unwrap_or_default()
 }
 
+/// 落盘串行锁：临时文件名固定为 `config.json.tmp`，命令线程（设置保存 / 电源命令）
+/// 与电源调度线程并发 `save` 时会互相踩临时文件、`rename` 失败或旧内容盖新内容，
+/// 所以全部写盘在这里排队。锁顺序固定为「配置写锁 → SAVE_LOCK」，不反向获取。
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
 /// 写入配置。先写临时文件再重命名，避免写入中途损坏原文件。
 pub fn save(app: &AppHandle, config: &AppConfig) -> AppResult<()> {
+    let _guard = SAVE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let path = config_path(app)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
