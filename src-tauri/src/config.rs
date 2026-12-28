@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
 use crate::error::AppResult;
+use crate::power::PowerPlan;
 
 /// 主题偏好，序列化后与前端 `Theme` 联合类型一致：`"system" | "light" | "dark"`。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -76,6 +77,10 @@ pub struct AppConfig {
     pub clipboard_capture_images: bool,
     /// 点击一条记录时是否自动「回到上一个焦点并粘贴」；关闭后只复制到剪贴板。
     pub clipboard_paste_on_click: bool,
+    /// 定时关机 / 重启计划（见 `power.rs`）；旧配置没有该键时回落为空列表。
+    pub power_plans: Vec<PowerPlan>,
+    /// 电源计划演练模式：`true`（默认）到点只记录并提示，不真正关机 / 重启。
+    pub power_dry_run: bool,
 }
 
 impl Default for AppConfig {
@@ -99,6 +104,8 @@ impl Default for AppConfig {
             clipboard_retention_days: 30,
             clipboard_capture_images: true,
             clipboard_paste_on_click: true,
+            power_plans: Vec::new(),
+            power_dry_run: true,
         }
     }
 }
@@ -233,6 +240,20 @@ mod tests {
         let config: AppConfig =
             serde_json::from_str(r#"{"theme":"dark"}"#).expect("老配置应当可读");
         assert_eq!(config.clipboard_popup_shortcut, "Alt+V");
+    }
+
+    #[test]
+    fn power_keys_are_camel_case_and_default_to_dry_run() {
+        // 前端按这两个键名读写电源计划；默认必须是演练模式，不能一装好就真关机。
+        let value = serde_json::to_value(AppConfig::default()).expect("配置应当可序列化");
+        assert_eq!(value["powerPlans"], serde_json::json!([]));
+        assert_eq!(value["powerDryRun"], true);
+
+        // 老配置里没有它们：回落为空列表 + 演练模式，而不是整份配置反序列化失败。
+        let config: AppConfig =
+            serde_json::from_str(r#"{"theme":"dark"}"#).expect("老配置应当可读");
+        assert!(config.power_plans.is_empty());
+        assert!(config.power_dry_run);
     }
 
     #[test]

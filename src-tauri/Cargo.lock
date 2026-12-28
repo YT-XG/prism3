@@ -3515,6 +3515,7 @@ version = "0.5.1"
 dependencies = [
  "arboard",
  "btleplug",
+ "chrono",
  "image",
  "log",
  "reqwest",

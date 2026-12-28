@@ -12,6 +12,7 @@ use crate::hotkey::HotkeyStatus;
 use crate::mouse::{self, MouseBattery, MouseState};
 use crate::paste::{self, PasteContent, PasteOutcome};
 use crate::phone::{self, PhoneStatus};
+use crate::power::{self, PowerPlanInput, PowerSnapshot};
 use crate::updater::{self, UpdateSnapshot};
 use crate::wireless::{self, WirelessBattery, WirelessState};
 
@@ -106,6 +107,7 @@ pub fn reset_config(app: AppHandle, state: State<'_, AppState>) -> AppResult<App
     clipboard::sync(&app, &default);
     crate::hotkey::sync(&default.clipboard_popup_shortcut);
     ble::sync_from_config(&app);
+    app.state::<power::PowerState>().clear_last_event();
     Ok(default)
 }
 
@@ -1116,4 +1118,133 @@ pub async fn show_main_window(app: AppHandle) -> AppResult<()> {
     tauri::async_runtime::spawn_blocking(move || crate::show_main_window_blocking(&app))
         .await
         .map_err(|err| AppError::Other(format!("显示主窗口任务异常：{err}")))?
+}
+
+// ------------------------------ 定时关机 / 重启 ------------------------------
+
+/// 读取电源计划、演练模式和最近一次事件。
+#[tauri::command]
+pub fn get_power_state(app: AppHandle) -> PowerSnapshot {
+    let state = app.state::<AppState>();
+    let config = state
+        .config
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    power::snapshot(&app, &config)
+}
+
+/// 新增一条电源计划（校验时间 / 重复规则，并计算下一次触发时间）。
+#[tauri::command]
+pub fn add_power_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: PowerPlanInput,
+) -> AppResult<PowerSnapshot> {
+    let now = power::now_secs();
+    let saved = {
+        let mut guard = state
+            .config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let plan = power::create_plan(input, &guard.power_plans, now).map_err(AppError::Other)?;
+        guard.power_plans.push(plan);
+        guard.clone()
+    };
+    crate::config::save(&app, &saved)?;
+    Ok(power::snapshot(&app, &saved))
+}
+
+/// 启用 / 停用一条电源计划（启用时重新计算下一次触发时间）。
+#[tauri::command]
+pub fn set_power_plan_enabled(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    enabled: bool,
+) -> AppResult<PowerSnapshot> {
+    let now = power::now_secs();
+    let changed = {
+        let mut guard = state
+            .config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let plan = guard
+            .power_plans
+            .iter_mut()
+            .find(|plan| plan.id == id)
+            .ok_or_else(|| AppError::Other("找不到对应的电源计划".to_string()))?;
+        let changed = power::set_enabled(plan, enabled, now).map_err(AppError::Other)?;
+        changed.then(|| guard.clone())
+    };
+    if let Some(config) = changed {
+        crate::config::save(&app, &config)?;
+        return Ok(power::snapshot(&app, &config));
+    }
+    let config = state
+        .config
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    Ok(power::snapshot(&app, &config))
+}
+
+/// 删除一条电源计划（取消入口）。
+#[tauri::command]
+pub fn remove_power_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> AppResult<PowerSnapshot> {
+    let saved = {
+        let mut guard = state
+            .config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        power::remove_plan(&mut guard.power_plans, &id).map_err(AppError::Other)?;
+        guard.clone()
+    };
+    crate::config::save(&app, &saved)?;
+    Ok(power::snapshot(&app, &saved))
+}
+
+/// 切换电源计划演练 / 真实执行模式（真实执行前前端会二次确认）。
+#[tauri::command]
+pub fn set_power_dry_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> AppResult<PowerSnapshot> {
+    let changed = {
+        let mut guard = state
+            .config
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.power_dry_run == enabled {
+            None
+        } else {
+            guard.power_dry_run = enabled;
+            Some(guard.clone())
+        }
+    };
+    let config = match changed {
+        Some(config) => {
+            crate::config::save(&app, &config)?;
+            log::info!(
+                "电源计划执行模式：{}",
+                if config.power_dry_run {
+                    "演练（不真正关机）"
+                } else {
+                    "真实执行"
+                }
+            );
+            config
+        }
+        None => state
+            .config
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone(),
+    };
+    Ok(power::snapshot(&app, &config))
 }

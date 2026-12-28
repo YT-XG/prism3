@@ -24,12 +24,14 @@ import {
   Sun,
   SunMoon,
   Terminal,
+  Timer,
   Zap,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
 
 import { HotkeyRecorder } from "@/components/app/hotkey-recorder";
+import { PowerCard } from "@/components/app/power-card";
 import { SettingRow, SettingRows, SettingsCard } from "@/components/app/settings-ui";
 import { UpdateCard } from "@/components/app/update-card";
 import { ClipboardStatus } from "@/components/clipboard/clipboard-status";
@@ -51,7 +53,7 @@ import { ipc, type AppConfig, type Theme } from "@/lib/ipc";
 import { cn } from "@/lib/utils";
 import { useAppStore } from "@/stores/app-store";
 
-type SettingsSection = "appearance" | "behavior" | "clipboard" | "data";
+type SettingsSection = "appearance" | "behavior" | "power" | "clipboard" | "data";
 
 interface SectionDef {
   value: SettingsSection;
@@ -68,8 +70,9 @@ interface SectionDef {
 /**
  * 设置页：左侧分区导航 + 右侧卡片组。
  *
- * 四组内容各自独立滚动，切组时内容有一次轻微入场动画；所有修改仍然立即写入配置并
- * 自动保存（`apply`），需要重启或需要额外确认的只有「恢复默认设置」和更新安装。
+ * 五组内容各自独立滚动，切组时内容有一次轻微入场动画；所有修改仍然立即写入配置并
+ * 自动保存（`apply`），需要重启或需要额外确认的只有「恢复默认设置」、更新安装，
+ * 以及电源计划从演练模式切到真实执行。
  */
 const SETTINGS_SECTIONS: SectionDef[] = [
   {
@@ -87,6 +90,14 @@ const SETTINGS_SECTIONS: SectionDef[] = [
     icon: SlidersHorizontal,
     title: "窗口与行为",
     description: "决定 Prism3 如何驻留后台，以及不打开主窗口时的快捷入口。",
+  },
+  {
+    value: "power",
+    label: "电源",
+    caption: "定时关机 · 重启",
+    icon: Timer,
+    title: "定时关机 / 重启",
+    description: "按具体时间、每日 / 每周时刻或固定间隔自动关机或重启；默认演练模式，不会真正执行。",
   },
   {
     value: "clipboard",
@@ -589,6 +600,8 @@ export function SettingsPanel() {
                 </SettingsCard>
               </>
             )}
+
+            {section === "power" && <PowerCard />}
 
             {section === "clipboard" && (
               <>

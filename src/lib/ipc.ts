@@ -127,6 +127,64 @@ export type PhoneKey =
  */
 export type SwipeDirection = "up" | "down";
 
+/** 定时关机 / 重启的动作（与 Rust 侧 `PowerAction` 一一对应）。 */
+export type PowerAction = "shutdown" | "restart";
+
+/** 间隔重复的单位（与 Rust 侧 `IntervalUnit` 一一对应）。 */
+export type IntervalUnit = "minutes" | "hours";
+
+/**
+ * 电源计划的触发规则（与 Rust 侧 `PowerSchedule` 一一对应）。
+ * 星期用 ISO 编号：1 = 周一 … 7 = 周日；时间均为本机本地时间。
+ */
+export type PowerSchedule =
+  | { kind: "once"; runAt: string }
+  | { kind: "daily"; time: string }
+  | { kind: "weekly"; time: string; weekdays: number[] }
+  | { kind: "interval"; every: number; unit: IntervalUnit };
+
+/** 新建电源计划的入参（其余字段由后端生成）。 */
+export interface PowerPlanInput {
+  action: PowerAction;
+  schedule: PowerSchedule;
+}
+
+/** 一条持久化的电源计划（与 Rust 侧 `PowerPlan` 一一对应）。 */
+export interface PowerPlan {
+  id: string;
+  action: PowerAction;
+  schedule: PowerSchedule;
+  enabled: boolean;
+  createdAt: number;
+  /** 下一次触发的 Unix 秒级时间戳；没有下一次时为 null。 */
+  nextRunAt: number | null;
+  lastFiredAt: number | null;
+  lastDryRun: boolean | null;
+  lastError: string | null;
+  expiredAt: number | null;
+}
+
+export type PowerEventKind = "triggered" | "missed" | "expired";
+
+/** 调度器广播的电源事件（与 Rust 侧 `PowerEvent` 一一对应）。 */
+export interface PowerEvent {
+  kind: PowerEventKind;
+  planId: string;
+  action: PowerAction;
+  at: number;
+  dryRun: boolean;
+  message: string;
+  error: string | null;
+}
+
+/** 电源计划快照（与 Rust 侧 `PowerSnapshot` 一一对应）。 */
+export interface PowerStateSnapshot {
+  plans: PowerPlan[];
+  dryRun: boolean;
+  now: number;
+  lastEvent: PowerEvent | null;
+}
+
 /** 与 Rust 侧 `AppConfig` 一一对应。 */
 export interface AppConfig {
   theme: Theme;
@@ -162,6 +220,10 @@ export interface AppConfig {
   clipboardCaptureImages: boolean;
   /** 点击一条记录时是否自动「回到上一个焦点并粘贴」；关闭后只复制到剪贴板。 */
   clipboardPasteOnClick: boolean;
+  /** 定时关机 / 重启计划。 */
+  powerPlans: PowerPlan[];
+  /** 电源计划演练模式：true（默认）到点不真正关机 / 重启。 */
+  powerDryRun: boolean;
 }
 
 /** 与 Rust 侧 `NoiseMode` 一一对应。 */
@@ -483,4 +545,13 @@ export const ipc = {
   installUpdate: () => invoke<void>("install_update"),
   openUpdateInstaller: () => invoke<void>("open_update_installer"),
   openUpdateDownloadUrl: () => invoke<void>("open_update_download_url"),
+
+  // ---- 定时关机 / 重启 ----
+  getPowerState: () => invoke<PowerStateSnapshot>("get_power_state"),
+  addPowerPlan: (input: PowerPlanInput) => invoke<PowerStateSnapshot>("add_power_plan", { input }),
+  setPowerPlanEnabled: (id: string, enabled: boolean) =>
+    invoke<PowerStateSnapshot>("set_power_plan_enabled", { id, enabled }),
+  removePowerPlan: (id: string) => invoke<PowerStateSnapshot>("remove_power_plan", { id }),
+  setPowerDryRun: (enabled: boolean) =>
+    invoke<PowerStateSnapshot>("set_power_dry_run", { enabled }),
 };

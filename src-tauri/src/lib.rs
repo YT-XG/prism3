@@ -11,6 +11,7 @@ mod hotkey;
 mod mouse;
 mod paste;
 mod phone;
+mod power;
 mod repo;
 mod tray;
 mod updater;
@@ -89,6 +90,7 @@ pub fn run() {
             app.manage(config::AppState {
                 config: RwLock::new(initial_config.clone()),
             });
+            app.manage(power::PowerState::new());
 
             // 统一存储：剪贴板历史（见 db.rs）。库与 config.json / 剪贴板图片目录同放在
             // app_config_dir 下。
@@ -153,6 +155,8 @@ pub fn run() {
             }
             // 全局快捷键：默认 Alt+V 呼出剪贴板弹窗（空串 = 禁用；状态见 `get_hotkey_state`）。
             hotkey::init(&handle, &initial_config.clipboard_popup_shortcut);
+            // 定时关机 / 重启：每 1s 检查一次计划；默认演练模式（不真正执行）。
+            power::init(&handle);
 
             tray::init(app)?;
 
@@ -272,7 +276,12 @@ pub fn run() {
             commands::hide_clipboard_popup,
             commands::clipboard_popup_visible,
             commands::copy_text_to_clipboard,
-            commands::show_main_window
+            commands::show_main_window,
+            commands::get_power_state,
+            commands::add_power_plan,
+            commands::set_power_plan_enabled,
+            commands::remove_power_plan,
+            commands::set_power_dry_run
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -27,6 +27,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 log = "0.4"
+# 定时关机 / 重启（见 power.rs）：按本机本地时区解析日期时间与计算每日 / 每周下一次触发。
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 
 # 蓝牙 LE（StarRing Ultra 耳机）：跨平台 BLE 客户端。
 # 会话线程自带 current-thread 运行时，因此 tokio 只需 rt/sync/time/macros。
